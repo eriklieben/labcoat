@@ -39,7 +39,11 @@ internal static class ProjectReferences
         return result;
     }
 
-    /// <summary>The ProjectReferences read from a project file (no evaluation: conditional/property-based ones are skipped).</summary>
+    /// <summary>
+    /// The ProjectReferences read from a project file (no evaluation: conditional/property-based ones are skipped) and,
+    /// for an Aspire AppHost, the projects its AddDotnetProject calls run (resources, so not with
+    /// <paramref name="assembliesOnly"/>).
+    /// </summary>
     public static List<string> Of(string proj, bool assembliesOnly)
     {
         var refs = new List<string>();
@@ -47,33 +51,47 @@ internal static class ProjectReferences
         {
             var dir = Path.GetDirectoryName(proj)!;
             var doc = XDocument.Load(proj);
-            // An Aspire AppHost's ProjectReferences are resources (separate processes), unless marked otherwise.
-            var appHost = IsAspireAppHost(doc);
+            var appHost = AppHostKindOf(doc);
             foreach (var el in doc.Descendants().Where(e => e.Name.LocalName == "ProjectReference"))
             {
                 var include = (string?)el.Attribute("Include");
                 if (string.IsNullOrWhiteSpace(include) || include.Contains("$(")) continue;
-                if (assembliesOnly && IsNotReferencedAssembly(el, appHost)) continue;
+                if (assembliesOnly && IsNotReferencedAssembly(el, appHost == AppHostKind.Sdk)) continue;
                 refs.AddRange(include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(part => Path.GetFullPath(Path.Combine(dir, part.Replace('\\', Path.DirectorySeparatorChar)))));
             }
+            if (appHost != AppHostKind.None && !assembliesOnly) refs.AddRange(DotnetProjectResources.Of(dir));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { /* unreadable project file: no references from it */ }
         return refs;
     }
 
-    private static bool IsNotReferencedAssembly(XElement projectReference, bool inAppHost) =>
+    private enum AppHostKind { None, Sdk, Package }
+
+    /// <summary>
+    /// Sdk: Aspire.AppHost.Sdk (or the Aspire 8 workload's IsAspireHost), whose ProjectReferences are resources (separate
+    /// processes) unless marked otherwise. Package: Microsoft.NET.Sdk with the Aspire.Hosting.AppHost package (Aspire 17's
+    /// model), whose ProjectReferences are ordinary references unless marked IsAspireProjectResource.
+    /// </summary>
+    private static AppHostKind AppHostKindOf(XDocument doc)
+    {
+        if (((string?)doc.Root?.Attribute("Sdk"))?.Contains("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) == true
+            || doc.Descendants().Any(e => (e.Name.LocalName == "Sdk" && ((string?)e.Attribute("Name"))?.Equals("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) == true)
+                                          || (e.Name.LocalName == "IsAspireHost" && e.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))))
+            return AppHostKind.Sdk;
+        return doc.Descendants().Any(e => e.Name.LocalName == "PackageReference"
+                                          && ((string?)e.Attribute("Include"))?.Trim().Equals("Aspire.Hosting.AppHost", StringComparison.OrdinalIgnoreCase) == true)
+            ? AppHostKind.Package
+            : AppHostKind.None;
+    }
+
+    private static bool IsNotReferencedAssembly(XElement projectReference, bool resourcesByDefault) =>
         NotReferencedAssembly(Metadata(projectReference, "ReferenceOutputAssembly"),
-            Metadata(projectReference, "IsAspireProjectResource") ?? (inAppHost ? "true" : null));
+            Metadata(projectReference, "IsAspireProjectResource") ?? (resourcesByDefault ? "true" : null));
 
     private static bool NotReferencedAssembly(string? referenceOutputAssembly, string? aspireResource) =>
         string.Equals(referenceOutputAssembly?.Trim(), "false", StringComparison.OrdinalIgnoreCase)
         || string.Equals(aspireResource?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsAspireAppHost(XDocument doc) =>
-        ((string?)doc.Root?.Attribute("Sdk"))?.Contains("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) == true
-        || doc.Descendants().Any(e => (e.Name.LocalName == "Sdk" && ((string?)e.Attribute("Name"))?.Equals("Aspire.AppHost.Sdk", StringComparison.OrdinalIgnoreCase) == true)
-                                      || (e.Name.LocalName == "IsAspireHost" && e.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)));
 
     private static string? Metadata(XElement el, string name) =>
         (string?)el.Attribute(name) ?? el.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value;
