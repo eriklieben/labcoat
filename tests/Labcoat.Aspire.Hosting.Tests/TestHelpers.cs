@@ -30,6 +30,7 @@ internal sealed class FakeLabcoat : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested(); // as a real handler does
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         var token = request.Headers.TryGetValues("X-Labcoat-Token", out var v) ? v.Single() : null;
         var key = $"{request.Method} {request.RequestUri!.PathAndQuery}";
@@ -81,13 +82,13 @@ internal static class Hosting
     public static ResourceCommandAnnotation Command(LabcoatResource resource, string name) =>
         resource.Annotations.OfType<ResourceCommandAnnotation>().Single(c => c.Name == name);
 
-    public static Task<ExecuteCommandResult> ExecuteAsync(LabcoatResource resource, string name) =>
+    public static Task<ExecuteCommandResult> ExecuteAsync(LabcoatResource resource, string name, CancellationToken ct = default) =>
         Command(resource, name).ExecuteCommand(new ExecuteCommandContext
         {
             Services = new ServiceCollection().BuildServiceProvider(),
             Arguments = new InteractionInputCollection([]),
             Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
             ResourceName = resource.Name,
-            CancellationToken = CancellationToken.None,
+            CancellationToken = ct,
         });
 }

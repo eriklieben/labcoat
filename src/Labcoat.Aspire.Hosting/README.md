@@ -13,14 +13,14 @@ dotnet add MyApp.AppHost package Labcoat.Aspire.Hosting
 ```
 
 The package contains Labcoat itself. On build it is copied to your AppHost's output folder (`bin/<config>/<tfm>/labcoat/`)
-and started from there with `dotnet`, so there is nothing else to install. It needs Aspire 13.6.5 or later.
+and started from there with `dotnet`, so there is nothing else to install. It needs Aspire 17 or later (on Aspire 13.6, use version 1.2).
 
 ## Usage
 
 ```csharp
 var builder = DistributedApplication.CreateBuilder(args);
 
-var api = builder.AddProject<Projects.MyApp_Api>("api");
+var api = builder.AddDotnetProject("api", "../MyApp.Api/MyApp.Api.csproj");
 
 builder.AddLabcoat("tests");     // scans the solution for test projects
 

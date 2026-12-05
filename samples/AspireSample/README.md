@@ -1,6 +1,6 @@
 # AspireSample
 
-A small Aspire 13.6 solution used to showcase **Labcoat** against real, slow-starting
+A small Aspire 17 solution used to showcase **Labcoat** against real, slow-starting
 integration tests running on Microsoft.Testing.Platform (MTP).
 
 | Project | What it is |
@@ -37,8 +37,7 @@ certificate (`dotnet dev-certs https --trust`); use `--launch-profile http` to a
 ## Labcoat in the dashboard
 
 The AppHost adds the test explorer with the `Labcoat.Aspire.Hosting` integration
-(`src/Labcoat.Aspire.Hosting`, referenced here as a ProjectReference with `IsAspireProjectResource="false"`; in your own
-app use the NuGet package):
+(`src/Labcoat.Aspire.Hosting`, referenced here as a ProjectReference; in your own app use the NuGet package):
 
 ```csharp
 builder.AddLabcoat("tests")

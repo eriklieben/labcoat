@@ -189,9 +189,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Test Labcoat.Testing against Aspire 17
+        # Labcoat.Testing builds against Aspire 13 (its minimum, net8.0); apps on Aspire 17 run it with 17
+        # (tests/Directory.Build.targets). Its own output folder, so the next steps keep the regular build.
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          for p in tests/Labcoat.Testing.*Tests/*.csproj; do
+            dotnet test --project "$p" -c Release -p:AspireTestVersion=17.0.1 --artifacts-path artifacts/aspire17
+          done
+
       - name: Build samples
         # The samples contain deliberate failures, so they are built here and run by the smoke job (not `dotnet test`).
-        run: dotnet build samples/Samples.slnx -c Release
+        # The Aspire sample (Aspire 17's AppHost model) has a solution of its own.
+        run: |
+          dotnet build samples/Samples.slnx -c Release
+          dotnet build samples/AspireSample/AspireSample.slnx -c Release
 
       - name: Pack
         run: dotnet pack Labcoat.slnx -c Release --no-build -o artifacts

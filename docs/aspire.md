@@ -12,14 +12,18 @@ dotnet add MyApp.AppHost package Labcoat.Aspire.Hosting
 
 The package contains Labcoat itself. On build it is copied to your AppHost's output folder
 (`bin/<config>/<tfm>/labcoat/`) and started from there with `dotnet`, so there is nothing else to install. It needs the
-.NET 10 runtime and Aspire 13.6.5 or later (`Aspire.Hosting` ≥ 13.6.5; your AppHost SDK decides the version you run).
+.NET 10 runtime and Aspire 17 or later (`Aspire.Hosting` ≥ 17.0.1). On Aspire 13.6, use `Labcoat.Aspire.Hosting` 1.2.
+
+The examples use Aspire 17's AppHost: `Microsoft.NET.Sdk` with the `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet`
+packages, and `AddDotnetProject` for the projects it runs. An AppHost still on `Aspire.AppHost.Sdk` and
+`AddProject<Projects.X>()` works the same.
 
 ## Usage
 
 ```csharp
 var builder = DistributedApplication.CreateBuilder(args);
 
-var api = builder.AddProject<Projects.MyApp_Api>("api");
+var api = builder.AddDotnetProject("api", "../MyApp.Api/MyApp.Api.csproj");
 
 builder.AddLabcoat("tests");     // scans the solution for test projects
 
@@ -212,6 +216,9 @@ builder.AddLabcoat("tests")
     request merged into a queued run reports that run) and reports `N tests: x passed, y failed, z skipped` (failure
     style when tests failed, the run was aborted by a crashed test host, cancelled, or nothing could run).
   - **Run failed tests**: re-runs the tests that failed / timed out in the last run.
+  - Both show a progress dialog while the run goes on; its **Cancel** cancels the run. When tests failed, the result
+    has a table of them (up to 25: name, class, the first line of the error), each name linked to the test in the
+    Labcoat UI, and a link to all failed tests there.
   - **Cancel run**: cancels the running run and clears the queued one; the warm test host is kept when the tests stop
     in time.
   - **Restart test host**: stops the warm test host(s) and starts fresh ones; a hung run is cancelled first.
@@ -489,7 +496,10 @@ See [Which code counts](features.md#which-code-counts) for the full rules.
   falls back to `dotnet tool exec Labcoat@<version> --yes -- ...` (the version of `Labcoat.Aspire.Hosting`), which
   needs that version of the `Labcoat` tool package to be available from your NuGet feeds.
 - Using the integration from source (ProjectReference instead of the package)? Reference
-  `Labcoat.Aspire.Hosting.csproj` with `IsAspireProjectResource="false"`; its build publishes `src/Labcoat` and
-  places it under `labcoat/` in the AppHost's output, the same layout as the package.
+  `Labcoat.Aspire.Hosting.csproj` (in an AppHost on `Aspire.AppHost.Sdk`, with `IsAspireProjectResource="false"`); its
+  build publishes `src/Labcoat` and places it under `labcoat/` in the AppHost's output, the same layout as the package.
+- Watch mode and run affected count the projects an AppHost runs as part of the test projects that reference the
+  AppHost: its `AddDotnetProject` calls (the path written as a string literal in a `.cs` file of the AppHost; not a
+  variable, and not a file-based `.cs` app) and, on `Aspire.AppHost.Sdk`, its ProjectReferences.
 
 See also: [configuration.md](configuration.md) for the environment variables, [troubleshooting.md](troubleshooting.md).

@@ -240,6 +240,9 @@ the project and reruns only the affected tests:
   data (**Build impact map** in the command palette builds it up front; it also grows from every coverage run);
 - when Labcoat can't tell, it reruns all tests of the project.
 
+A test project's files are its own folder and the projects it references, directly or transitively. A test project that
+references an Aspire AppHost also gets the projects the AppHost runs (see [aspire.md](aspire.md#notes)).
+
 The watch strip under the toolbar shows what triggered the last run and how long the build took.
 
 ### The impact map

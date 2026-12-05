@@ -1,7 +1,7 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
 // The orders API keeps its data in memory, so the sample runs without Docker/Podman.
-var api = builder.AddProject<Projects.AspireSample_Api>("api")
+var api = builder.AddDotnetProject("api", "../AspireSample.Api/AspireSample.Api.csproj")
     .WithHttpHealthCheck("/health");
 
 // Labcoat (Labcoat.Aspire.Hosting): a web UI for Microsoft.Testing.Platform tests, with dashboard commands to run all /
