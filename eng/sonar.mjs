@@ -29,8 +29,14 @@ try {
 }
 
 const run = (args, shown) => {
-  console.log(`> ${shown ?? args.join(" ")}`);
-  execFileSync("dotnet", args, { cwd: root, stdio: "inherit" });
+  const name = shown ?? args.join(" ");
+  console.log(`> ${name}`);
+  try {
+    execFileSync("dotnet", args, { cwd: root, stdio: "inherit" });
+  } catch (error) {
+    // Not rethrown: Node prints the error with the whole command line, the token included.
+    fail(`${name} failed (${error.status == null ? error.code : `exit code ${error.status}`}).`);
+  }
 };
 run(["tool", "restore"]);
 run(["dotnet-sonarscanner", "begin", `/k:${project}`, `/o:${organization}`, `/s:${path.join(root, "eng", "SonarQube.Analysis.xml")}`,
