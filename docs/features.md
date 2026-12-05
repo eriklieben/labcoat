@@ -9,6 +9,7 @@ A tour of the Labcoat UI. Most actions have a keyboard shortcut; press `?` in th
 - [Snapshot testing](#snapshot-testing)
 - [Run affected tests](#run-affected-tests)
 - [Changed tests](#changed-tests)
+- [Impacted results](#impacted-results)
 - [Watch mode](#watch-mode)
 - [Code coverage](#code-coverage)
 - [History, flaky tests and past runs](#history-flaky-tests-and-past-runs)
@@ -32,14 +33,19 @@ progress.
 
   | Token | Example | Matches |
   | --- | --- | --- |
-  | `is:` | `is:failed`, `is:failed\|flaky` | `failed`, `passed`, `skipped`, `flaky`, `new`, `changed`, `slow`, `notrun`, `running`, `snapshot` |
+  | `is:` | `is:failed`, `is:failed\|flaky` | `failed`, `passed`, `skipped`, `flaky`, `new`, `changed`, `slow`, `notrun`, `running`, `snapshot`, `impacted` |
   | `cat:` | `cat:Integration` | a trait value, such as an MSTest `[TestCategory]` |
   | `trait:` | `trait:Owner=web-team` | a trait key, optionally with a value |
   | `msg:` | `msg:timeout`, `msg:"no such host"` | text in the error message, stack trace or output |
   | `proj:` | `proj:Inventory` | the project name |
 
 - **Sort:** default order, slowest first or fastest first.
-- **Group:** by namespace (default), project, trait or outcome.
+- **Group:** by namespace (default), project, trait, outcome or failure cause. **Failure cause** puts the failed and
+  timed-out tests that failed the same way in one group, the cause that broke the most tests first, and the other tests
+  in **Not failed** at the end. Two failures have the same cause when they have the same exception type and the same
+  first stack frame with a source location (the same assertion or throw site, whatever values the message shows); a
+  failure without such a frame is matched on its first message line with ids, numbers and quoted values left out
+  (`Connection refused (localhost:6379)` and `(localhost:5432)` are one cause). Only exact matches are grouped.
 - **Expand all / Collapse all**, and arrow keys to move through the tree.
 - **Multi-select** with Ctrl/Cmd-click or Shift-click, then run or collect coverage for the selection.
 - **Right-click a row** for more: run, debug, run 20 times, collect coverage, open in editor, copy the name or a link,
@@ -107,6 +113,11 @@ Select a test to see its details:
 - an **expected/actual diff** for assertion failures: inline for short values, line by line for multi-line strings,
   and structurally for JSON;
 - **console output** and standard error;
+- the **attachments**: the files the test attached to its result, such as a screenshot or a log (MSTest's
+  `TestContext.AddResultFile`, or any framework that reports a `FileArtifactProperty`). Each file opens in a new tab:
+  images and text files are shown, anything else (and every file over 10 MB) downloads; images also get a preview. An
+  attached HTML or SVG file is shown as text, never run. Attachments belong to the result: the next result replaces
+  them, and they are not kept across sessions;
 - the test's **history** (see below).
 
 ### Live console output
@@ -229,6 +240,16 @@ the merge base with the base branch (the `affectedBase` option), including uncom
 no base branch it compares with `HEAD` (uncommitted changes). Outside a git repository the chip stays hidden. The list
 refreshes when the window gets focus, after a run and after a discovery (the host caches git's answer for about 2
 seconds). Scripts can read it from `GET /api/changed-tests` (see [contract.md](contract.md#run-affected-tests-git)).
+
+## Impacted results
+
+A result is **impacted** when a file it depends on was saved after the test ran: its own source file, and with an
+[impact map](#the-impact-map) every product file the test executed. The detail pane then says **Code changed since this
+result** and names the file, with **Run now**; the tree row's tooltip says the same, `is:impacted` finds these tests and
+the command palette's **Run impacted tests** reruns them. Labcoat checks after every run and discovery and when the
+window gets focus (so coming back from the editor is enough), also with watch mode off. It compares the time a file was
+saved, not what changed in it: an edit anywhere in a file the test executed counts. Without an impact map only edits of
+the test's own file count, so build one (**Build impact map** in the command palette) for the product code.
 
 ## Watch mode
 

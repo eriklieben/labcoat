@@ -1,6 +1,7 @@
 import type { Outcome, TestNode, TestProject } from "./contract";
 import type { Status } from "@eriklieben/labcoat-design-system";
 import { testKey } from "./store";
+import { fileName, parseStackFrame } from "./util";
 
 /** "group": a synthetic group of a non-default grouping (trait values, outcome) */
 export type NodeKind = "project" | "namespace" | "class" | "method" | "test" | "group";
@@ -1007,14 +1008,14 @@ export function matchingTests(roots: readonly TreeNode[], text: string, status: 
 
 /** Search tokens of the tree filter (also the syntax hint). Free text matches name, class, namespace, project, traits. */
 export const QUERY_TOKENS: { token: string; example: string; what: string }[] = [
-  { token: "is:", example: "is:failed", what: "failed · passed · skipped · flaky · new · changed · slow · notrun · snapshot" },
+  { token: "is:", example: "is:failed", what: "failed · passed · skipped · flaky · new · changed · slow · notrun · snapshot · impacted" },
   { token: "cat:", example: "cat:Integration", what: "a trait value (TestCategory, …)" },
   { token: "trait:", example: "trait:Owner=web-team", what: "a trait key (=value)" },
   { token: "msg:", example: "msg:timeout", what: "text in the error message, stack trace or output" },
   { token: "proj:", example: "proj:Inventory", what: "project name" },
 ];
 
-const IS_VALUES = ["failed", "passed", "skipped", "flaky", "new", "changed", "slow", "notrun", "running", "snapshot"] as const;
+const IS_VALUES = ["failed", "passed", "skipped", "flaky", "new", "changed", "slow", "notrun", "running", "snapshot", "impacted"] as const;
 
 /** Split on whitespace, keeping "quoted values" (also after a token prefix: msg:"no such host"). */
 function words(text: string): string[] {
@@ -1116,6 +1117,7 @@ function compileTerms(terms: readonly QueryTerm[], ctx: { newKeys?: ReadonlySet<
             if (x === "slow") return slowFactor(t) !== undefined;
             if (x === "notrun") return bucket(t.outcome) === "notRun";
             if (x === "running") return t.outcome === "running" || t.outcome === "queued";
+            if (x === "impacted") return !!t.impactedBy; // a file the result depends on was written after it
             return false;
           }),
         );
@@ -1172,8 +1174,8 @@ export function slowFactor(t: TestNode): number | undefined {
 // ---- grouping ---------------------------------------------------------------------------------------------------
 
 /** How the tree groups tests. "namespace" = Project > Namespace > Class > Method (the default). */
-export type TreeGroup = "namespace" | "project" | "trait" | "outcome";
-export const GROUP_LABELS: Record<TreeGroup, string> = { namespace: "Namespace", project: "Project", trait: "Trait", outcome: "Outcome" };
+export type TreeGroup = "namespace" | "project" | "trait" | "outcome" | "cause";
+export const GROUP_LABELS: Record<TreeGroup, string> = { namespace: "Namespace", project: "Project", trait: "Trait", outcome: "Outcome", cause: "Failure cause" };
 
 const OUTCOME_GROUPS: { id: ReturnType<typeof bucket>; label: string }[] = [
   { id: "failed", label: "Failed" },
@@ -1202,10 +1204,80 @@ function compareTraitGroups(a: TreeNode, b: TreeNode): number {
   return a.label.localeCompare(b.label);
 }
 
+// ---- failure causes ---------------------------------------------------------------------------------------------
+
+const GUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const HEX_RE = /\b(?:0x)?[0-9a-f]{8,}\b/gi;
+const NUMBER_RE = /\d+(?:[.,:]\d+)*/g;
+const QUOTED_RE = /'[^'\n]*'|"[^"\n]*"|<[^<>\n]*>/g;
+
+/**
+ * The first line of an error message without what differs between occurrences of the same failure: GUIDs, hex ids,
+ * numbers (ports, counts, times) and quoted values ('x', "x", MSTest's <x>).
+ */
+export function normalizeFailureMessage(message: string): string {
+  const first = message.split("\n").find((l) => l.trim()) ?? "";
+  return first
+    .replace(GUID_RE, "#")
+    .replace(QUOTED_RE, (q) => `${q[0]}…${q.at(-1)}`)
+    .replace(HEX_RE, "#")
+    .replace(NUMBER_RE, "#")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The first stack frame with a source location (where the failure surfaced in code that has sources). */
+function firstSourceFrame(stack: string | undefined): { path: string; line: string } | undefined {
+  if (!stack) return undefined;
+  for (const l of stack.split(/\r?\n/)) {
+    const f = parseStackFrame(l);
+    if (f) return f;
+  }
+  return undefined;
+}
+
+const shortType = (t: string | undefined) => {
+  const base = t?.split(/[<[`]/)[0] ?? "";
+  return base.slice(base.lastIndexOf(".") + 1);
+};
+
+/**
+ * What a failed or timed-out test failed on, for grouping: the exception type plus the first stack frame with a source
+ * location (the same assertion or throw site is one cause, whatever the values in the message), or — without such a
+ * frame — plus the normalized message. Only exact matches group: no similarity guesses. undefined for other outcomes.
+ */
+export function failureCause(t: TestNode): { key: string; label: string } | undefined {
+  if (t.outcome !== "failed" && t.outcome !== "timedOut") return undefined;
+  const type = t.errorType ?? (t.outcome === "timedOut" ? "Timeout" : "");
+  const name = type === "Timeout" ? "Timed out" : shortType(type) || "Failed";
+  const frame = firstSourceFrame(t.stackTrace);
+  if (frame) return { key: `${type}\u0000${frame.path}:${frame.line}`, label: `${name} at ${fileName(frame.path)}:${frame.line}` };
+  const message = (t.errorMessage ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
+  const shown = message.length > 100 ? `${message.slice(0, 99)}…` : message;
+  return { key: `${type}\u0000\u0000${normalizeFailureMessage(message)}`, label: shown ? `${name}: ${shown}` : name };
+}
+
+/** A short, stable tree key for a cause (cause keys hold paths and messages). */
+function causeKey(cause: string): string {
+  let h = 5381;
+  for (let i = 0; i < cause.length; i++) h = ((h << 5) + h + cause.charCodeAt(i)) | 0;
+  return `g:cause:${(h >>> 0).toString(36)}:${cause.length}`;
+}
+
+const NO_FAILURE_KEY = "g:cause:none";
+
+/** Cause groups by size (the cause that broke the most tests first), then by label; the tests that didn't fail last. */
+function compareCauseGroups(a: TreeNode, b: TreeNode): number {
+  if (a.key === NO_FAILURE_KEY) return 1;
+  if (b.key === NO_FAILURE_KEY) return -1;
+  return b.children.length - a.children.length || a.label.localeCompare(b.label);
+}
+
 /**
  * The tree regrouped for `mode` (new nodes; leaves are copies with the same keys, so the selection, deep links and the
  * detail pane keep working). "project": Project > Class > Method (namespaces dropped, the namespace becomes the class's
- * context); "trait": one group per combination of trait values; "outcome": Failed / Not run / Passed / Skipped.
+ * context); "trait": one group per combination of trait values; "outcome": Failed / Not run / Passed / Skipped; "cause":
+ * one group per failure cause (see failureCause), then "Not failed".
  */
 export function regroup(roots: readonly TreeNode[], mode: TreeGroup): TreeNode[] {
   if (mode === "namespace") return roots as TreeNode[];
@@ -1241,7 +1313,12 @@ export function regroup(roots: readonly TreeNode[], mode: TreeGroup): TreeNode[]
   const walk = (n: TreeNode) => {
     if (n.test) {
       const t = n.test;
-      if (mode === "trait") {
+      if (mode === "cause") {
+        const c = failureCause(t);
+        // the first test's label names the group (keys are equal only when the labels' parts are)
+        if (c) add(causeKey(c.key), c.label, n);
+        else add(NO_FAILURE_KEY, "Not failed", n);
+      } else if (mode === "trait") {
         const vals = [...new Set(traitsOf(t).map((x) => x.value))].sort((a, b) => a.localeCompare(b));
         add(vals.length ? `g:trait:${vals.join("|")}` : "g:trait:", vals.length ? vals.join(" · ") : "No traits", n);
       } else {
@@ -1255,7 +1332,7 @@ export function regroup(roots: readonly TreeNode[], mode: TreeGroup): TreeNode[]
   roots.forEach(walk);
   let out = [...groups.values()];
   if (mode === "outcome") out = OUTCOME_GROUPS.map((o) => groups.get(`g:outcome:${o.id}`)).filter((g): g is TreeNode => !!g);
-  else out.sort(compareTraitGroups);
+  else out.sort(mode === "cause" ? compareCauseGroups : compareTraitGroups);
   out.forEach(finishGroup);
   return out;
 }

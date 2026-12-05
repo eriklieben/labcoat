@@ -330,6 +330,21 @@ export class LabcoatApp extends LabcoatElement {
       return [...store.get().tests.values()].filter((t) => bucket(t.outcome) === "failed" && !q.has(testKey(t)));
     };
     const failedCount = computed(() => roots().reduce((a, r) => a + r.counts.failed, 0));
+    const impactedNow = () => [...store.get().tests.values()].filter((t) => t.impactedBy);
+
+    // Back from the editor: ask the host which results the saved files made out of date (at most every 2 s).
+    let lastImpactCheck = 0;
+    const checkImpacted = () => {
+      if (document.visibilityState !== "visible" || $.conn.peek() !== "open" || Date.now() - lastImpactCheck < 2000) return;
+      lastImpactCheck = Date.now();
+      send({ type: "checkImpacted" });
+    };
+    window.addEventListener("focus", checkImpacted);
+    document.addEventListener("visibilitychange", checkImpacted);
+    onCleanup(() => {
+      window.removeEventListener("focus", checkImpacted);
+      document.removeEventListener("visibilitychange", checkImpacted);
+    });
 
     // ---- suite status (headline, composition bar, title/favicon, announcer) ------------------------
     const suite = suiteModel(roots);
@@ -989,6 +1004,7 @@ export class LabcoatApp extends LabcoatElement {
             if (!runDisabled.peek() && $.tests.peek().size) send({ type: "run", order: "random", seed });
           },
           runFailed: () => runTests(failedNow()),
+          runImpacted: { count: impactedNow().length, run: () => runTests(impactedNow()) },
           runSelected: multi ? () => runTests(selectionTests(shownRoots.peek(), multiSelection.peek())) : acts.runSelected,
           selectedLabel: multi ? `${multiSelection().size} selected` : nodeLabel(sel),
           coverageSelected: acts.coverageSelected,

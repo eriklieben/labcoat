@@ -41,7 +41,28 @@ public static partial class MtpMapping
             StdOut = Telemetry.ExtractTraceId(NullIfEmpty(Str("standardOutput")), out var traceId),
             TraceId = traceId,
             StdErr = NullIfEmpty(Str("standardError")),
+            Attachments = Attachments(Str),
         };
+    }
+
+    /// <summary>Most attachments kept per result (a test that attaches a file per loop iteration).</summary>
+    private const int MaxAttachments = 50;
+
+    /// <summary>
+    /// The test node's <c>attachments.0.uri</c>, <c>attachments.0.display-name</c>, <c>attachments.0.description</c>, … (MTP's
+    /// server-mode serialization of <c>FileArtifactProperty</c>: an absolute path, or a file URI from other clients).
+    /// </summary>
+    private static List<TestAttachment>? Attachments(Func<string, string?> str)
+    {
+        List<TestAttachment>? result = null;
+        for (var i = 0; i < MaxAttachments; i++)
+        {
+            if (str($"attachments.{i}.uri") is not { Length: > 0 } uri) break;
+            var path = Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.IsFile ? u.LocalPath : uri;
+            if (!Path.IsPathFullyQualified(path)) continue;
+            (result ??= []).Add(new TestAttachment(path, NullIfEmpty(str($"attachments.{i}.display-name")), NullIfEmpty(str($"attachments.{i}.description"))));
+        }
+        return result;
     }
 
     /// <summary>Namespace and class of a type name (nested classes are reported as Outer+Inner).</summary>
@@ -97,6 +118,8 @@ public static partial class MtpMapping
         t.StackTrace = incoming.StackTrace;
         t.StdOut = incoming.StdOut;
         t.TraceId = incoming.TraceId;
+        t.Attachments = incoming.Attachments;
+        t.ImpactedBy = null;
         t.StdErr = incoming.StdErr;
         t.ErrorType = ErrorTypeOf(incoming, outcome, rawState);
         t.LastRunAt = Json.Now();

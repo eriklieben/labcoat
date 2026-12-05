@@ -78,7 +78,7 @@ import {
 } from "../tree";
 import { changedKeys, watchChanged } from "./changed-tests";
 import { newFailureKeys } from "./run-diff";
-import { formatDuration, loadPref, savePref } from "../util";
+import { fileName, formatDuration, loadPref, savePref } from "../util";
 import { getStore, openInEditor, testKey } from "../store";
 import { acceptSnapshots, rejectSnapshots } from "../snapshots";
 import { getSettings } from "../settings";
@@ -125,6 +125,7 @@ const GROUP_DESCRIPTIONS: Record<TreeGroup, string> = {
   project: "Project › Class",
   trait: "TestCategory and other trait values",
   outcome: "Failed · Not run · Passed · Skipped",
+  cause: "Failed tests by exception and the line it was thrown at",
 };
 
 /** Where the last whitespace-separated token of `t` starts (`t.length` when `t` ends with whitespace). */
@@ -573,7 +574,7 @@ export class TreePane extends LabcoatElement<TreePaneProps> {
       iconOnly: true,
       items: () => [
         { heading: "Group by" },
-        ...(["namespace", "project", "trait", "outcome"] as const).map((g) => ({
+        ...(["namespace", "project", "trait", "outcome", "cause"] as const).map((g) => ({
           label: GROUP_LABELS[g],
           type: "radio" as const,
           checked: treeGroup() === g,
@@ -1222,6 +1223,7 @@ export class TreePane extends LabcoatElement<TreePaneProps> {
             inMulti() && "multi",
             n.status === "failed" && "is-failed",
             n.test?.stale && "is-stale",
+            n.test?.impactedBy && "is-impacted",
             n.test?.notInRun && "not-in-run",
             n.pending && "is-pending",
             n.outdated && "is-outdated",
@@ -1535,6 +1537,7 @@ export const rowId = (key: string) => `row-${key.replace(/[^a-zA-Z0-9_-]/g, "_")
 function rowNote(n: TreeNode): string {
   if (n.outdated) return `Outdated: ${projectOf(n)?.name ?? "the project"} failed to build — this result is from the last successful build`;
   if (n.test?.stale) return "Result from a previous session — run again to refresh";
+  if (n.test?.impactedBy) return `${fileName(n.test.impactedBy)} changed after this result — run again to refresh`;
   if (n.pending) return "Previous result — waiting for this run's result";
   return "";
 }
@@ -1576,6 +1579,7 @@ function testRowParts(n: TreeNode, t: TestNode): string[] {
   if (n.pending) parts.push("previous result");
   else if (n.outdated) parts.push("outdated");
   else if (t.stale) parts.push("from a previous session");
+  if (!n.pending && !n.outdated && t.impactedBy) parts.push("code changed since");
   return parts;
 }
 

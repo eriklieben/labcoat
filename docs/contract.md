@@ -43,6 +43,9 @@ interface TestNode {
   traceId?: string;        // W3C trace id (32 hex) of the test's span, reported by Labcoat.Testing through a
                            // "labcoat:traceId=<hex>" stdOut line (stripped from stdOut). With aspireDashboardUrl:
                            // trace = {aspireDashboardUrl}/traces/detail/{traceId}, logs = {aspireDashboardUrl}/structuredlogs?traceId={traceId}
+  attachments?: { path: string; name?: string; description?: string }[];
+                           // files the test attached to this result (see "Test attachments")
+  impactedBy?: string;     // a source file this result depends on, written after it (see "Impacted results")
   history?: { outcome: Outcome; durationMs?: number; at: string; runId?: string }[];
                            // recent results, most recent last (max 20), persisted across host restarts (see "History")
   flaky?: boolean;         // passed and failed both seen in the last 10 runs (≥ 2 transitions, see "History")
@@ -1171,7 +1174,8 @@ interface TestResultPatch {
   stdOut?: string; stdErr?: string;          // default clients only
   hasOutput?: boolean;                       // lean clients only (as in lean full entries)
   outputTruncated?: boolean; lastRunAt?: string; traceId?: string; stale?: boolean; flaky?: boolean;
-  hasSnapshotMismatch?: boolean;
+  hasSnapshotMismatch?: boolean; attachments?: TestAttachment[];   // attachments: the whole list, compared by value
+  impactedBy?: string;
   history?: HistoryEntry[];                  // the history was replaced (rare)
   historyAdd?: HistoryEntry;                 // one entry was appended (keep the last 20)
   recorded?: true;                           // short form of historyAdd: { outcome, durationMs, at: lastRunAt, runId: event.runId }
@@ -1381,3 +1385,57 @@ interface SlowestTestsResponse {
 
 The `maxTestDuration` budget of `labcoat --run` ([configuration.md](configuration.md#duration-budget)) is not part of the
 protocol: it only decides the exit code of the command.
+
+## Test attachments (added)
+
+Files a test attaches to its result: MSTest's `TestContext.AddResultFile`, or any framework that adds a
+`FileArtifactProperty` to the test node. MTP's server mode sends them as indexed test node properties
+(`attachments.0.uri`, `attachments.0.display-name`, `attachments.0.description`, `attachments.1.uri`, …); the host keeps
+the first 50 with a fully qualified path (a `file:` URI is read as its local path) in `TestNode.attachments`, in order.
+They belong to the result: a new result replaces them, a result restored from a previous session has none, and they
+are not part of the history or the exports. In MSTest's case `name` is a generic label and `description` the name the
+test passed to `AddResultFile`.
+
+```ts
+interface TestAttachment {
+  path: string;            // absolute path, as the test host reported it
+  name?: string;           // the display name the framework gave it
+  description?: string;
+}
+```
+
+`GET /api/tests/attachment?projectId=&id=&index=` serves the `index`th attachment of the test's current result (the
+path never comes from the browser, so files outside the source roots, such as `TestResults/`, are served too):
+
+- a raster image (`.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.webp`, `.avif`) as its image type;
+- a text file (no NUL byte in the first 8000 bytes) as `text/plain; charset=utf-8`, whatever its extension: an attached
+  `.html` or `.svg` is shown as text and never runs in Labcoat's origin;
+- anything else, and every file over 10 MB, as `application/octet-stream` with `Content-Disposition: attachment` and
+  the file's name.
+
+Always `Cache-Control: no-store`. `400` without `id` or `index`; `404` for an unknown test, an index the result doesn't
+have, or a file that no longer exists; `403` for a device.
+
+## Impacted results (added)
+
+`TestNode.impactedBy` marks a result that a later edit may have made wrong: the absolute path of a file the test depends
+on that was written after `lastRunAt`. A test depends on its own source file (`filePath`) and on every file the impact
+map ([Smart watch](#smart-watch-added)) says it executed; without impact data only an edit of the test's own file
+counts. The check compares the file's write time with the result's time: it ignores what changed in the file, and a file
+that doesn't exist on this machine (a path-mapped build's `/_/…` path) or can't be read is no change.
+
+- The host checks every test that has a result (not `queued` / `running`) after each run and each discovery, and when a
+  client sends `{ type: "checkImpacted" }` (the UI sends it when its tab becomes visible or the window gets the focus,
+  at most every 2 s). Tests whose mark changed go out as usual (`testsUpdated` / `testResults` with `impactedBy` or
+  `clear: ["impactedBy"]`).
+- A new result clears the mark; a file saved during the run marks the new result at the end of the run.
+- The mark is not persisted: a restored previous-session result is checked after the first discovery.
+
+```ts
+// ---- ClientCommand gains
+type ClientCommand = /* … */
+  | { type: "checkImpacted" };
+```
+
+The UI shows it with the search token `is:impacted`, a note in the test's detail with **Run now**, and the command
+palette's **Run impacted tests**.

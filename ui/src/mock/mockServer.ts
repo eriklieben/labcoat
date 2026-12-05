@@ -26,6 +26,7 @@ import { scaleCatalog, type ScaleKind } from "./scale";
 import { encodeUpdates, resetSent, withFileTable } from "./results";
 // SNAPSHOT mock (?snapshots): Verify snapshot tests
 import { snapshotSpecs } from "./snapshots";
+import { MOCK_ATTACHMENTS } from "./attachments";
 
 type Behavior = "pass" | "fail" | "skip" | "timeout" | "flaky";
 
@@ -894,6 +895,9 @@ export class MockTransport implements Transport {
     n.lastRunAt = now();
     n.stdOut = s.stdOut;
     n.stdErr = outcome === "passed" ? undefined : s.stdErr;
+    const attached = outcome === "failed" || outcome === "timedOut" ? MOCK_ATTACHMENTS[n.methodName ?? ""] : undefined;
+    if (attached) n.attachments = attached;
+    else delete n.attachments;
     if (outcome === "failed" || outcome === "timedOut" || outcome === "skipped") {
       n.errorMessage = s.error?.message;
       n.errorType = s.error?.type || undefined;

@@ -30,6 +30,8 @@ const RESULT_FIELDS = [
   "outputTruncated",
   "lastRunAt",
   "traceId",
+  "attachments",
+  "impactedBy",
   "stale",
   "flaky",
   "hasSnapshotMismatch",

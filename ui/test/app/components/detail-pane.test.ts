@@ -360,6 +360,47 @@ describe("<lc-detail-pane> — a test", () => {
     expect(text(el2.querySelector(".mb-warning .mb-title"))).toBe("Outdated result");
   });
 
+  it("state bar: code changed since the result (with Run now)", async () => {
+    const t = testNode({ id: T1, outcome: "passed", lastRunAt: "2026-10-01T10:00:00Z", impactedBy: "/src/Shop/OrderService.cs" });
+    const { el, onRun } = await pane(tKey(t), { tests: [t] });
+    const bar = el.querySelector(".mb-stale")!;
+    expect(bar.getAttribute("role")).toBe("status");
+    expect(text(bar.querySelector(".mb-title"))).toBe("Code changed since this result");
+    expect(text(bar.querySelector(".mb-stale-text"))).toBe("OrderService.cs was saved after the test ran.");
+    expect(bar.querySelector(".mb-stale-text")!.getAttribute("title")).toBe("/src/Shop/OrderService.cs");
+    buttonByText(bar, "Run now")!.click();
+    expect(onRun).toHaveBeenCalled();
+  });
+
+  it("attachments: a row per file, a preview under images, the description when it says more", async () => {
+    const t = testNode({
+      id: T1,
+      outcome: "failed",
+      errorMessage: "boom",
+      lastRunAt: "2026-10-01T10:00:00Z",
+      attachments: [
+        { path: "/src/TestResults/shot.png", name: "Screenshot", description: "after login" },
+        { path: "/src/TestResults/run.log", name: "Result file", description: "run.log" },
+      ],
+    });
+    const { el } = await pane(tKey(t), { tests: [t] });
+    await flushMicrotasks();
+    const s = sectionByTitle(el, "Attachments (2)")!;
+    const rows = [...s.querySelectorAll(".attachment")];
+    expect(rows.map((r) => text(r.querySelector(".attachment-name")))).toEqual(["shot.png", "run.log"]);
+    expect(text(rows[0].querySelector(".attachment-detail"))).toBe("after login");
+    expect(rows[1].querySelector(".attachment-detail")).toBeNull(); // MSTest's description is the file name again
+    const link = rows[0].querySelector<HTMLAnchorElement>("a")!;
+    expect(link.getAttribute("href")).toBe(`${location.origin}/api/tests/attachment?projectId=P1&id=${encodeURIComponent(T1)}&index=0`);
+    expect([link.getAttribute("target"), link.getAttribute("rel")]).toEqual(["_blank", "noreferrer"]);
+    const img = rows[0].querySelector<HTMLImageElement>("img.attachment-preview")!;
+    expect(img.getAttribute("alt")).toBe("after login");
+    expect(img.getAttribute("src")).toBe(link.getAttribute("href"));
+    expect(rows[1].querySelector("img")).toBeNull();
+    expect(rows[1].querySelector(".lc-copy")!.getAttribute("aria-label")).toBe("Copy the path of run.log");
+    expect(el.querySelector(".detail-note")).toBeNull();
+  });
+
   it("viewing a past run: 'Not in this run' for a test that was not part of it", async () => {
     const t = testNode({ id: T1, outcome: "passed" });
     await resetStore({ tests: [t] });

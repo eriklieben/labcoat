@@ -78,6 +78,18 @@ public sealed partial class Explorer
         }
     }
 
+    /// <summary>The <paramref name="index"/>th attachment of a test's current result (Found false: unknown test).</summary>
+    public (bool Found, TestAttachment? Attachment) TestAttachmentAt(string? projectId, string id, int index)
+    {
+        lock (Sync)
+        {
+            var key = _state.FindKey(projectId, id);
+            if (key.Id is null) return (false, null);
+            var list = _state.Tests[key].Attachments;
+            return (true, list is not null && index >= 0 && index < list.Count ? list[index] : null);
+        }
+    }
+
     // ------------------------------------------------------------------ open in editor (POST /api/open-in-editor)
 
     public (int Status, bool Ok, string? Message) OpenInEditor(string? editor, string? path, int? line, int? column)

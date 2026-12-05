@@ -222,7 +222,7 @@ describe("sort and group menus, expand / collapse all", () => {
     expect(btn.getAttribute("aria-label")).toBe("Group tests by namespace");
     click(btn);
     expect(document.querySelector(".lc-menu-heading")!.textContent).toBe("Group by");
-    expect(menuItems().map((b) => b.dataset.text)).toEqual(["Namespace", "Project", "Trait", "Outcome"]);
+    expect(menuItems().map((b) => b.dataset.text)).toEqual(["Namespace", "Project", "Trait", "Outcome", "Failure cause"]);
     click(menuItem("Outcome")!);
     expect(treeGroup()).toBe("outcome");
     expect(btn.getAttribute("aria-label")).toBe("Group tests by outcome");

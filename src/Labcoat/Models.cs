@@ -34,6 +34,13 @@ public sealed record Trait(string Key, string Value);
 /// <param name="Flaky">Set on the aggregated entry of a repeat run whose repetitions both passed and failed.</param>
 public sealed record HistoryEntry(Outcome Outcome, double? DurationMs, string At, string? RunId = null, bool? Flaky = null);
 
+/// <summary>
+/// A file the test attached to its result (MSTest <c>TestContext.AddResultFile</c>, a framework's artifact API): MTP's
+/// <c>attachments.N.*</c> test node properties. Served by GET /api/tests/attachment.
+/// </summary>
+/// <param name="Path">Absolute path, as the test host reported it.</param>
+public sealed record TestAttachment(string Path, string? Name = null, string? Description = null);
+
 public sealed record TestNode
 {
     public required string Id { get; init; }
@@ -58,6 +65,10 @@ public sealed record TestNode
     public string? LastRunAt { get; set; }
     /// <summary>W3C trace id of the test's span (Labcoat.Testing), for linking to the Aspire dashboard.</summary>
     public string? TraceId { get; set; }
+    /// <summary>A source file this result depends on that was written after it (ImpactedTests.cs); null = none known.</summary>
+    public string? ImpactedBy { get; set; }
+    /// <summary>Files the test attached to this result (replaced, never mutated).</summary>
+    public List<TestAttachment>? Attachments { get; set; }
     /// <summary>Recent results, oldest first (max 20); persisted across host restarts by <see cref="HistoryStore"/>.</summary>
     public List<HistoryEntry>? History { get; set; }
     /// <summary>Both passed and failed within the last 10 runs.</summary>
@@ -108,6 +119,8 @@ public sealed record TestNode
         StdOut = null;
         StdErr = null;
         TraceId = null;
+        Attachments = null;
+        ImpactedBy = null;
         OutputTruncated = null;
         SnapshotsResolved = false;
     }
@@ -451,6 +464,8 @@ public sealed record TestResultPatch
     public bool? OutputTruncated { get; init; }
     public string? LastRunAt { get; init; }
     public string? TraceId { get; init; }
+    public List<TestAttachment>? Attachments { get; init; }
+    public string? ImpactedBy { get; init; }
     public bool? Stale { get; init; }
     public bool? Flaky { get; init; }
     public bool? HasSnapshotMismatch { get; init; }

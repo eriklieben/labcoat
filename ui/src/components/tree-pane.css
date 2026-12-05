@@ -340,7 +340,8 @@
   }
   .tree-row.is-outdated .row-label,
   .tree-row.is-outdated .row-duration,
-  .tree-row.is-stale .row-duration {
+  .tree-row.is-stale .row-duration,
+  .tree-row.is-impacted .row-duration {
     color: var(--lc-fg-muted);
     opacity: 1;
   }

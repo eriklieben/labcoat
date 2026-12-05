@@ -188,7 +188,10 @@ then a final state, sometimes both for the same test inside one batch:
   "error.stacktrace": "   at ...",
   "assert.actual": "", "assert.expected": "",
   "standardOutput": "Order 42 persisted\n\n\r\n\r\nTestContext Messages:\r\nConnecting to the order store...\n",
-  "standardError": "..."
+  "standardError": "...",
+  "attachments.0.uri": "/abs/path/TestResults/run.log",     // one triple per FileArtifactProperty (MSTest: TestContext.AddResultFile)
+  "attachments.0.display-name": "Result files",
+  "attachments.0.description": "run.log"
 }
 ```
 
@@ -196,7 +199,8 @@ No `location.namespace` and no exception type were observed. Mapping to the cont
 `namespace`/`className` = split of `location.type` at the last `.`; `methodName` = `location.method` up to `(`;
 `line`/`lineEnd` = `location.line-start`/`line-end`; traits `{K: ""}` → `{key: "Category", value: K}`, `{K: V}` →
 `{key: K, value: V}`; `error`/`failed` → `failed`, `timed-out` → `timedOut`; `errorType` is a best-effort guess
-(from "threw exception: X" in the message, or Assert frames in the stack trace); `\r\n` in output is normalized to `\n`.
+(from "threw exception: X" in the message, or Assert frames in the stack trace); `\r\n` in output is normalized to `\n`;
+`attachments.N.*` (N = 0, 1, … up to the first gap) → `attachments` (contract.md "Test attachments").
 
 Runner packages ([runners.md](runners.md#writing-a-runner)), such as Labcoat.Vitest, speak the same protocol from a host
 of their own (`<command> --project <file> --server --client-port <port>`). Their nodes add `labcoat.namespace`,

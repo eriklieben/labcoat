@@ -221,6 +221,7 @@ public static partial class LabcoatApp
         MapExportEndpoints(app, explorer); // JUnit / HTML report / lcov / Cobertura downloads (LabcoatApp.Export.cs)
         // Verify snapshots of failed tests: list, read, accept, reject (Snapshots.cs).
         SnapshotEndpoints.Map(app, explorer);
+        AttachmentEndpoints.Map(app, explorer); // files a test attached to its result (TestAttachments.cs)
         MapSourceEndpoints(app, explorer);
         Diagnostics.Map(app, o, explorer, hostLog); // GET /api/diagnostics (Diagnostics.cs)
 

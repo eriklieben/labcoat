@@ -127,6 +127,8 @@ internal sealed class TestDiscovery(WorkspaceState state, IExplorerEffects effec
         n.StackTrace = old.StackTrace;
         n.StdOut = old.StdOut;
         n.TraceId = old.TraceId;
+        n.Attachments = old.Attachments;
+        n.ImpactedBy = old.ImpactedBy;
         n.StdErr = old.StdErr;
         n.LastRunAt = old.LastRunAt;
         HistoryStore.CarryOver(old, n);

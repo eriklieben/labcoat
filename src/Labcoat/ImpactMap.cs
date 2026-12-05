@@ -102,6 +102,10 @@ public sealed class ImpactMap
     internal IEnumerable<(string ProjectId, string TestId, bool PerTest, Dictionary<string, List<LineSpan>> Files)> Entries() =>
         _byTest.Select(kv => (kv.Key.ProjectId, kv.Key.TestId, _perTest.Contains(kv.Key), kv.Value));
 
+    /// <summary>The source files (canonical paths) the test executed; empty when the map has no data for it.</summary>
+    public IEnumerable<string> FilesOf(string projectId, string testId) =>
+        _byTest.TryGetValue((projectId, testId), out var files) ? files.Keys : [];
+
     /// <summary>True when the test's data comes from a coverage process that ran it alone (exact); false = class-level (shared) or unknown.</summary>
     public bool IsPerTest(string projectId, string testId) => _perTest.Contains((projectId, testId));
 

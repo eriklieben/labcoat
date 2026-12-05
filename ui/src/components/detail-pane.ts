@@ -13,6 +13,7 @@
  */
 import repeatSvg from "@fluentui/svg-icons/icons/arrow_repeat_all_20_regular.svg?raw";
 import quarantineSvg from "@fluentui/svg-icons/icons/shield_prohibited_20_regular.svg?raw";
+import attachSvg from "@fluentui/svg-icons/icons/attach_20_regular.svg?raw";
 import {
   animateEnter,
   badge,
@@ -40,7 +41,8 @@ import {
   type ReadSignal,
   scrubGuard,
 } from "@eriklieben/labcoat-design-system";
-import type { ClientCommand, DetailCommand, HistoryEntry, RepeatTestResult, RunSummary, TestNode } from "../contract";
+import type { ClientCommand, DetailCommand, HistoryEntry, RepeatTestResult, RunSummary, TestAttachment, TestNode } from "../contract";
+import { attachmentLabel, attachmentUrl, isImageAttachment } from "../attachments";
 import { settings } from "../settings";
 import { getStore, testKey } from "../store";
 import { bucket, buildTree, fqName, leaves, slowFactor, type TreeNode } from "../tree";
@@ -363,6 +365,19 @@ function testDetail(ctx: Ctx): Child {
         ),
         button({ size: "small", class: "mb-action", ...soft(ctx.runDisabled, () => ctx.run(node.peek())) }, "Run now"),
       );
+    if (!snapshot() && t.impactedBy && !running())
+      return h(
+        "div",
+        { class: "messagebar mb-info mb-stale", role: "status" },
+        icon("info", { size: 18, class: "mb-icon" }),
+        h(
+          "div",
+          { class: "mb-body" },
+          h("span", { class: "mb-title" }, "Code changed since this result"),
+          h("span", { class: "mb-stale-text", title: t.impactedBy }, `${fileName(t.impactedBy)} was saved after the test ran.`),
+        ),
+        button({ size: "small", class: "mb-action", ...soft(ctx.runDisabled, () => ctx.run(node.peek())) }, "Run now"),
+      );
     return null;
   };
 
@@ -494,8 +509,16 @@ function testDetail(ctx: Ctx): Child {
     return section("Console output", () => [more, consoleBlock(lines)], { copy: () => [trimOutput(out), trimOutput(err)].filter(Boolean).join("\n") });
   });
 
+  // ---- files the test attached to this result (keyed on the list, so a new result rebuilds it)
+  const attachmentsSig = computed(() => {
+    const t = test();
+    return t.attachments?.length ? `${t.lastRunAt ?? ""}\u0000${t.attachments.map((a) => a.path).join("\u0000")}` : "";
+  });
+  const attachments = keyed(attachmentsSig, (sig) => (sig ? attachmentsSection(untracked(test)) : null));
+
   const note = () => {
     const t = test();
+    if (t.attachments?.length) return null;
     if (t.errorMessage || t.stackTrace || t.hasOutput || consoleLines(t.stdOut, t.stdErr).length) return null;
     if (running()) return null; // <lc-live-console> shows "Waiting for output…" / the live output
     return h("div", { class: "detail-note" }, noOutputNote(t.outcome));
@@ -515,9 +538,51 @@ function testDetail(ctx: Ctx): Child {
     source,
     stack,
     consoleOut,
+    attachments,
     // LIVE OUTPUT: afterwards, the streamed lines missing from the final output
     h("lc-live-console", { test: () => test(), kind: "residual" }),
     note,
+  );
+}
+
+// ---- attachments -------------------------------------------------------------------------------------------------
+
+/**
+ * "Attachments (N)": one row per file (a link that opens it in a new tab: images and text are shown by the browser,
+ * anything else downloads), with a preview under each image.
+ */
+function attachmentsSection(t: TestNode): Child {
+  const files = t.attachments!;
+  return section(`Attachments (${files.length})`, () =>
+    h(
+      "ul",
+      { class: "attachment-list" },
+      files.map((a, i) => attachmentRow(t, a, i)),
+    ),
+  );
+}
+
+function attachmentRow(t: TestNode, a: TestAttachment, index: number): Child {
+  const href = signal<string | undefined>(undefined);
+  void attachmentUrl(t, index).then((u) => href.set(u));
+  const { name, detail } = attachmentLabel(a);
+  const image = isImageAttachment(a);
+  return h(
+    "li",
+    { class: "attachment" },
+    h(
+      "div",
+      { class: "attachment-row" },
+      svgGlyph(attachSvg, 16),
+      h(
+        "a",
+        { class: "link attachment-name", href: () => href() ?? "#", target: "_blank", rel: "noreferrer", title: a.path, "aria-disabled": () => (href() ? undefined : "true") },
+        name,
+      ),
+      detail ? h("span", { class: "attachment-detail" }, detail) : null,
+      copyButton(() => a.path, `Copy the path of ${name}`),
+    ),
+    image ? () => (href() ? h("img", { class: "attachment-preview", src: href()!, alt: detail ?? name, loading: "lazy" }) : null) : null,
   );
 }
 

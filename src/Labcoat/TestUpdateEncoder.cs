@@ -103,6 +103,8 @@ public sealed class TestUpdateEncoder
         var truncated = d.PickV(a.OutputTruncated, b.OutputTruncated, "outputTruncated");
         var lastRunAt = d.Pick(a.LastRunAt, b.LastRunAt, "lastRunAt");
         var traceId = d.Pick(a.TraceId, b.TraceId, "traceId");
+        var attachments = d.PickList(a.Attachments, b.Attachments, "attachments");
+        var impactedBy = d.Pick(a.ImpactedBy, b.ImpactedBy, "impactedBy");
         var stale = d.PickV(a.Stale, b.Stale, "stale");
         var flaky = d.PickV(a.Flaky, b.Flaky, "flaky");
         var snapshot = d.PickV(a.HasSnapshotMismatch, b.HasSnapshotMismatch, "hasSnapshotMismatch");
@@ -110,7 +112,7 @@ public sealed class TestUpdateEncoder
         var clear = d.Clear;
 
         if (outcome is null && duration is null && message is null && errorType is null && stack is null && stdOut is null && stdErr is null
-            && hasOutput is null && truncated is null && lastRunAt is null && traceId is null && stale is null && flaky is null && snapshot is null
+            && hasOutput is null && truncated is null && lastRunAt is null && traceId is null && attachments is null && impactedBy is null && stale is null && flaky is null && snapshot is null
             && history is null && add is null && recorded is null && clear is null)
             return null;
         return new TestResultPatch
@@ -127,6 +129,8 @@ public sealed class TestUpdateEncoder
             OutputTruncated = truncated,
             LastRunAt = lastRunAt,
             TraceId = traceId,
+            Attachments = attachments,
+            ImpactedBy = impactedBy,
             Stale = stale,
             Flaky = flaky,
             HasSnapshotMismatch = snapshot,
@@ -152,6 +156,14 @@ public sealed class TestUpdateEncoder
         public T? PickV<T>(T? x, T? y, string name) where T : struct
         {
             if (Nullable.Equals(x, y)) return null;
+            if (y is null) (Clear ??= []).Add(name);
+            return y;
+        }
+
+        /// <summary>Like <see cref="Pick{T}"/> for a list compared by its items.</summary>
+        public List<T>? PickList<T>(List<T>? x, List<T>? y, string name)
+        {
+            if (ReferenceEquals(x, y) || (x is not null && y is not null && x.SequenceEqual(y))) return null;
             if (y is null) (Clear ??= []).Add(name);
             return y;
         }

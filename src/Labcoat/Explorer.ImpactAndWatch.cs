@@ -10,6 +10,10 @@ public sealed partial class Explorer
 {
     private readonly ImpactMap _impact = new();
 
+    /// <summary>Results a later file write may have made wrong (ImpactedTests.cs).</summary>
+    internal ImpactedTests Impacted => LazyInitializer.EnsureInitialized(ref _impacted, () => new ImpactedTests(_state, _impact, this));
+    private ImpactedTests? _impacted;
+
     // ------------------------------------------------------------------ impact map
 
     /// <summary>

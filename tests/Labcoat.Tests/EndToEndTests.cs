@@ -27,14 +27,21 @@ public class EndToEndTests
         </Project>
         """;
 
-    private static string TestsCs(string flagFile) => $$"""
+    private static string TestsCs(string flagFile, string attachedFile) => $$"""
         [assembly: DoNotParallelize]
         namespace E2E;
         [TestClass]
         public class A_Tests
         {
+            public TestContext TestContext { get; set; }
             [TestMethod] public void A1_Passes() { }
-            [TestMethod] public void A2_Fails() => Assert.AreEqual(1, 2);
+            [TestMethod]
+            public void A2_Fails()
+            {
+                File.WriteAllText(@"{{attachedFile}}", "attached");
+                TestContext.AddResultFile(@"{{attachedFile}}");
+                Assert.AreEqual(1, 2);
+            }
         }
         [TestClass]
         public class B_Tests
@@ -62,11 +69,12 @@ public class EndToEndTests
     {
         var dir = Directory.CreateTempSubdirectory("labcoat-e2e-");
         var flag = Path.Combine(dir.FullName, "crash.flag");
+        var attached = Path.Combine(dir.FullName, "attached.log");
         try
         {
             var proj = Path.Combine(dir.FullName, "E2E.Tests.csproj");
             File.WriteAllText(proj, ProjectXml);
-            File.WriteAllText(Path.Combine(dir.FullName, "Tests.cs"), TestsCs(flag));
+            File.WriteAllText(Path.Combine(dir.FullName, "Tests.cs"), TestsCs(flag, attached));
             await using var explorer = new Explorer(new EventHub(), [proj], null, [dir.FullName]);
 
             await explorer.DiscoverAsync(null);
@@ -79,6 +87,8 @@ public class EndToEndTests
             var run = explorer.Summary().LastRun!;
             Assert.AreEqual((5, 4, 1), (run.Total, run.Passed, run.Failed));
             Assert.IsNull(run.Aborted);
+            // TestContext.AddResultFile arrives as the result's attachments.N.* properties
+            Assert.AreEqual(attached, explorer.GetTest(null, Id("A2_Fails"))!.Attachments?.Single().Path);
 
             // ---- the test host exits mid-run
             File.WriteAllText(flag, "");

@@ -20,6 +20,8 @@ import {
   matchingTests,
   onStatusFilterRequest,
   regroup,
+  failureCause,
+  normalizeFailureMessage,
   requestStatusFilter,
   slowFactor,
   sortRanks,
@@ -378,6 +380,13 @@ describe("compileQuery", () => {
     expect(ids("unknown:thing")).toEqual([]);
   });
 
+  it("is:impacted matches results a later file write made out of date", () => {
+    const tests = [testNode({ id: "Ns.C.A", outcome: "passed", impactedBy: "/src/A.cs" }), testNode({ id: "Ns.C.B", outcome: "passed" })];
+    const r = buildTree([project()], mapOf(tests));
+    expect(matchingTests(r, "is:impacted", "all").map((t) => t.id)).toEqual(["Ns.C.A"]);
+    expect(matchingTests(r, "is:imp|failed", "all").map((t) => t.id)).toEqual(["Ns.C.A"]);
+  });
+
   it("is: tokens and alternatives", () => {
     expect(ids("is:failed")).toEqual(["Beta", "Data#1"]);
     expect(ids("is:passed")).toEqual(["Alpha", "Data#0"]);
@@ -491,6 +500,58 @@ describe("regroup", () => {
     expect(g[0].children[0].sublabel).toBe("M");
     const t3 = testNode({ id: "Solo", namespace: "Nsx", className: undefined, methodName: undefined });
     expect(regroup(buildTree([project()], mapOf([t3])), "trait")[0].children[0].sublabel).toBe("Nsx");
+  });
+});
+
+describe("failure causes", () => {
+  const nre = (id: string, line: number, message = "Object reference not set to an instance of an object.") =>
+    testNode({
+      id,
+      outcome: "failed",
+      errorType: "System.NullReferenceException",
+      errorMessage: message,
+      stackTrace: `   at Shop.OrderService.Place(Order o) in /src/Shop/OrderService.cs:line ${line}\n   at Shop.Tests.${id}() in /src/Shop.Tests/OrderTests.cs:line 12`,
+    });
+
+  it("normalizes what differs between occurrences: ids, numbers, quoted values", () => {
+    expect(normalizeFailureMessage("Connection refused (localhost:6379)\nmore")).toBe("Connection refused (localhost:#)");
+    expect(normalizeFailureMessage("Assert.AreEqual failed. Expected:<10>. Actual:<9>.")).toBe("Assert.AreEqual failed. Expected:<…>. Actual:<…>.");
+    expect(normalizeFailureMessage("Order 3f2504e0-4f89-11d3-9a0c-0305e82c3301 not found")).toBe("Order # not found");
+    expect(normalizeFailureMessage("Test 'A_B' exceeded timeout (00:00:30)")).toBe("Test '…' exceeded timeout (#)");
+    expect(normalizeFailureMessage("trace deadbeef01 lost")).toBe("trace # lost");
+    expect(normalizeFailureMessage("\n\n  ")).toBe("");
+  });
+
+  it("the type and the first source frame make the cause; the message only without a frame", () => {
+    const a = failureCause(nre("Ns.C.A", 88))!;
+    expect(a.label).toBe("NullReferenceException at OrderService.cs:88");
+    expect(failureCause(nre("Ns.C.B", 88, "different text"))!.key).toBe(a.key);
+    expect(failureCause(nre("Ns.C.C", 90))!.key).not.toBe(a.key);
+
+    const refused = (id: string, port: number) =>
+      testNode({ id, outcome: "failed", errorType: "System.Net.Http.HttpRequestException", errorMessage: `Connection refused (localhost:${port})`, stackTrace: "   at System.Net.Http.HttpClient.Send()" });
+    const r = failureCause(refused("Ns.C.D", 6379))!;
+    expect(r.label).toBe("HttpRequestException: Connection refused (localhost:6379)");
+    expect(failureCause(refused("Ns.C.E", 5432))!.key).toBe(r.key);
+
+    expect(failureCause(testNode({ id: "Ns.C.T", outcome: "timedOut" }))!.label).toBe("Timed out");
+    expect(failureCause(testNode({ id: "Ns.C.F", outcome: "failed", errorMessage: "x".repeat(150) }))!.label).toHaveLength("Failed: ".length + 100);
+    expect(failureCause(testNode({ id: "Ns.C.P", outcome: "passed" }))).toBeUndefined();
+    expect(failureCause(testNode({ id: "Ns.C.S", outcome: "skipped", errorMessage: "later" }))).toBeUndefined();
+  });
+
+  it("cause grouping: the biggest cause first, the tests that didn't fail last", () => {
+    const tests = [nre("Ns.C.A", 88), testNode({ id: "Ns.C.Ok", outcome: "passed" }), nre("Ns.C.B", 88), nre("Ns.C.C", 90), testNode({ id: "Ns.C.T", outcome: "timedOut" })];
+    const g = regroup(buildTree([project()], mapOf(tests)), "cause");
+    expect(g.map((x) => [x.label, x.children.length])).toEqual([
+      ["NullReferenceException at OrderService.cs:88", 2],
+      ["NullReferenceException at OrderService.cs:90", 1],
+      ["Timed out", 1],
+      ["Not failed", 1],
+    ]);
+    expect(g[0].status).toBe("failed");
+    expect(g[0].key).toMatch(/^g:cause:/);
+    expect(GROUP_LABELS.cause).toBe("Failure cause");
   });
 });
 

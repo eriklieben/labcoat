@@ -358,6 +358,23 @@ describe("toolbar", () => {
     expect(transport.sent.at(-1)).toEqual({ type: "discover" });
   });
 
+  it("asks the host to check for impacted results when the window gets the focus back (at most every 2 s)", async () => {
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    const { transport } = await setup();
+    const checks = () => transport.sent.filter((c) => c.type === "checkImpacted").length;
+    window.dispatchEvent(new Event("focus"));
+    expect(checks()).toBe(1);
+    setVisibility("visible");
+    expect(checks()).toBe(1); // within 2 s
+    now += 2000;
+    setVisibility("hidden");
+    expect(checks()).toBe(1); // a hidden tab doesn't ask
+    setVisibility("visible");
+    expect(checks()).toBe(2);
+    clock.mockRestore();
+  });
+
   it("the watch menu starts watching and builds the impact map", async () => {
     const { app, transport } = await setup({ state: { impactMap: { files: 4, tests: 9, builtAt: "2026-10-01T10:00:00Z" } } });
     click(app.querySelector(".watch-split .split-chevron")!);

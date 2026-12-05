@@ -43,6 +43,10 @@ export interface TestNode {
   lastRunAt?: string;
   /** W3C trace id of the test's span (Labcoat.Testing); links to the Aspire dashboard when aspireDashboardUrl is set */
   traceId?: string;
+  /** a source file this result depends on that was written after it (docs/contract.md "Impacted results") */
+  impactedBy?: string;
+  /** files the test attached to this result (GET /api/tests/attachment serves them by index) */
+  attachments?: TestAttachment[];
   /** recent results, most recent last (max 20); persisted across host restarts */
   history?: HistoryEntry[];
   /** passed and failed both seen in the last 10 runs, with ≥ 2 pass/fail transitions */
@@ -51,6 +55,14 @@ export interface TestNode {
   stale?: boolean;
   /** client-side only (past-run snapshot): the test was not part of the run being viewed */
   notInRun?: boolean;
+}
+
+/** A file a test attached to its result (MSTest TestContext.AddResultFile, a framework's artifact API). */
+export interface TestAttachment {
+  /** absolute path, as the test host reported it */
+  path: string;
+  name?: string;
+  description?: string;
 }
 
 export interface HistoryEntry {
@@ -264,6 +276,8 @@ export type ClientCommand =
   | { type: "restartHost"; projectId?: string }
   /** one coverage run per test class to fill the smart-watch impact map */
   | { type: "buildImpactMap"; projectId?: string }
+  /** re-check which results a later file write may have made wrong (TestNode.impactedBy) */
+  | { type: "checkImpacted" }
   | Round4Command
   | AffectedCommand;
 
@@ -711,7 +725,7 @@ export interface TestResultsEvent {
  */
 export interface TestResultPatch extends Partial<Pick<TestNode,
   "outcome" | "durationMs" | "errorMessage" | "errorType" | "stackTrace" | "stdOut" | "stdErr" | "hasOutput" | "outputTruncated"
-  | "lastRunAt" | "traceId" | "stale" | "flaky" | "hasSnapshotMismatch" | "history">> {
+  | "lastRunAt" | "traceId" | "attachments" | "impactedBy" | "stale" | "flaky" | "hasSnapshotMismatch" | "history">> {
   id: string;
   /** one entry was appended to the history (keep the last 20) */
   historyAdd?: HistoryEntry;

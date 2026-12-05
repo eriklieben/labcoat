@@ -292,6 +292,7 @@ internal sealed class RunExecutor(WorkspaceState state, IExplorerEffects effects
         to.StdErr = from.StdErr;
         to.OutputTruncated = from.OutputTruncated;
         to.TraceId = from.TraceId;
+        to.Attachments = from.Attachments;
     }
 
     /// <summary>

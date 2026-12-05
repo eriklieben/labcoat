@@ -25,11 +25,13 @@ you browse, run and debug their tests in the browser. Run it on its own as a .NE
 
 - **Live test tree.** Project, namespace, class, method and data row, with results streaming in as tests finish.
   Filter by outcome, search with `is:failed`, `is:changed` (tests added or edited on your branch), `cat:Integration`
-  or `msg:timeout`, sort by duration, group by trait.
-- **Failures you can read.** The failing line in its source, clickable stack frames, console output and an
-  expected/actual diff for strings, multi-line text and JSON. Open any location in VS Code, Rider or Visual Studio.
+  or `msg:timeout`, sort by duration, group by trait or by failure cause.
+- **Failures you can read.** The failing line in its source, clickable stack frames, console output, the files a test
+  attached (screenshots, logs) and an expected/actual diff for strings, multi-line text and JSON. Open any location in
+  VS Code, Rider or Visual Studio.
 - **Fast reruns.** Test hosts stay warm between runs, so rerunning one integration test doesn't restart your app.
-- **Watch mode.** On save, Labcoat rebuilds and reruns only the tests affected by the change.
+- **Watch mode.** On save, Labcoat rebuilds and reruns only the tests affected by the change. With watch mode off,
+  `is:impacted` shows the results that a saved file has made out of date.
 - **Coverage.** Line and branch coverage per file, coverage of a single test, and which tests cover a given line.
 - **History.** Results survive restarts. Every test has a run history, flaky tests are flagged, and you can compare
   any two runs. Repeat a test 20 times, quarantine a known-flaky one, run the tests in a seeded random order to find

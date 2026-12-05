@@ -69,7 +69,11 @@ public sealed partial class Explorer
     {
         var ct = _gate.CurrentToken();
         if (!await _gate.AcquireAsync("discovery", ct)) return;
-        try { await BuildAndDiscoverAsync(projects, onlyIfChanged: false, forceDiscovery: true, ct); }
+        try
+        {
+            await BuildAndDiscoverAsync(projects, onlyIfChanged: false, forceDiscovery: true, ct);
+            Impacted.Refresh();
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested) { Log(null, LogLevels.Error, "Discovery failed: " + ex.Message); }
         catch (Exception) { /* cancelled (shutdown or a newer request): not an error */ }
         finally { _gate.Release(); }

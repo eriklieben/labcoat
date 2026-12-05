@@ -46,6 +46,39 @@ public class ModelTests
     }
 
     [TestMethod]
+    public void Attachments_map_from_the_indexed_mtp_properties()
+    {
+        var dir = Path.GetTempPath();
+        var log = Path.Combine(dir, "run.log");
+        var shot = Path.Combine(dir, "shot.png");
+        var node = new JsonObject
+        {
+            ["uid"] = "u1",
+            ["attachments.0.uri"] = log,
+            ["attachments.0.display-name"] = "Result files",
+            ["attachments.0.description"] = "run.log",
+            ["attachments.1.uri"] = new Uri(shot).AbsoluteUri, // a file URI from another client
+            ["attachments.1.description"] = "",
+            ["attachments.2.uri"] = "relative/file.txt",           // not a full path: skipped
+            ["attachments.3.uri"] = Path.Combine(dir, "next.txt"),
+            ["attachments.5.uri"] = Path.Combine(dir, "after-a-gap.txt"), // the list ends at the first missing index
+        };
+        var t = MtpMapping.ToTestNode("P", node);
+        CollectionAssert.AreEqual(
+            new[] { new TestAttachment(log, "Result files", "run.log"), new TestAttachment(shot), new TestAttachment(Path.Combine(dir, "next.txt")) },
+            t.Attachments);
+
+        Assert.IsNull(MtpMapping.ToTestNode("P", Node("""{"uid":"u2"}""")).Attachments);
+
+        // a new result replaces them, ClearResult drops them
+        var current = MtpMapping.ToTestNode("P", Node("""{"uid":"u2"}"""));
+        MtpMapping.ApplyResult(current, t, Outcome.Failed, "failed");
+        Assert.HasCount(3, current.Attachments!);
+        current.ClearResult();
+        Assert.IsNull(current.Attachments);
+    }
+
+    [TestMethod]
     [DataRow("in-progress", Outcome.Running)]
     [DataRow("passed", Outcome.Passed)]
     [DataRow("failed", Outcome.Failed)]

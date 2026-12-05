@@ -27,6 +27,8 @@ export interface PaletteActions {
   /** run every test one at a time in a random order; with a seed: the order of an earlier run */
   runRandom?: (seed?: number) => void;
   runFailed: () => void;
+  /** run the tests whose result a later file write may have made wrong (TestNode.impactedBy) */
+  runImpacted?: { count: number; run: () => void };
   /** undefined when nothing is selected */
   runSelected: (() => void) | undefined;
   selectedLabel: string | undefined;
@@ -177,6 +179,16 @@ function runCommands(x: PaletteActions, busy: boolean, failed: number, lastSeed:
       ? { id: "run-matching", label: `Run ${x.runMatching.count} matching`, detail: "the tests the filtered tree shows", icon: "play", disabled: busy || !x.runMatching.count, run: x.runMatching.run }
       : undefined,
     { id: "run-failed", label: `Run failed (${failed})`, detail: failed ? undefined : "none failed", icon: "arrowClockwise", disabled: busy || !failed, run: x.runFailed },
+    x.runImpacted
+      ? {
+          id: "run-impacted",
+          label: `Run impacted tests (${x.runImpacted.count})`,
+          detail: x.runImpacted.count ? "code they depend on changed after their result" : "none impacted",
+          icon: "arrowClockwise",
+          disabled: busy || !x.runImpacted.count,
+          run: x.runImpacted.run,
+        }
+      : undefined,
     pending
       ? { id: "accept-snapshots", label: `Accept all snapshots (${pending})`, detail: "Verify: received → verified, then re-run", icon: "checkmark", disabled: busy, run: () => void acceptAllSnapshots() }
       : undefined,

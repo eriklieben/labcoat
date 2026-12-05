@@ -95,6 +95,22 @@ public class TestUpdateEncoderTests
     }
 
     [TestMethod]
+    public void Attachments_are_patched_by_value_and_cleared_when_gone()
+    {
+        var prev = Node("a", Outcome.Failed);
+        prev.Attachments = [new TestAttachment("/tmp/a.png")];
+        string? runId = null;
+        // an equal list from the next result is no change
+        Assert.IsNull(TestUpdateEncoder.Diff(prev, prev.Copy() with { Attachments = [new TestAttachment("/tmp/a.png")] }, lean: true, ref runId));
+
+        var more = prev.Copy() with { Attachments = [new TestAttachment("/tmp/a.png"), new TestAttachment("/tmp/b.log", null, "b.log")] };
+        Assert.AreEqual(
+            """{"id":"a","attachments":[{"path":"/tmp/a.png"},{"path":"/tmp/b.log","description":"b.log"}]}""",
+            Json_(TestUpdateEncoder.Diff(prev, more, lean: true, ref runId)!).ToJsonString());
+        CollectionAssert.AreEqual(new[] { "attachments" }, TestUpdateEncoder.Diff(prev, prev.Copy() with { Attachments = null }, lean: true, ref runId)!.Clear);
+    }
+
+    [TestMethod]
     public void History_appends_become_recorded_or_historyAdd_and_other_changes_replace_it()
     {
         var e1 = new HistoryEntry(Outcome.Passed, 1, "t1", "r1");

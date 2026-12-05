@@ -159,6 +159,20 @@ describe("commandPalette()", () => {
     void store;
   });
 
+  it("Run impacted tests: the count, disabled when there are none", async () => {
+    const run = vi.fn();
+    const p = await setup({ a: { runImpacted: { count: 3, run } } });
+    expect(text(p.find("Run impacted tests (3)").querySelector(".palette-detail"))).toBe("code they depend on changed after their result");
+    p.find("Run impacted tests (3)").click();
+    await flushMicrotasks();
+    expect(run).toHaveBeenCalled();
+    paletteOpen.set(false);
+    dispose?.();
+    const none = await setup({ a: { runImpacted: { count: 0, run } } });
+    expect(none.find("Run impacted tests (0)").getAttribute("aria-disabled")).toBe("true");
+    expect(text(none.find("Run impacted tests (0)").querySelector(".palette-detail"))).toBe("none impacted");
+  });
+
   it("copies the diagnostics report for a bug report", async () => {
     const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ markdown: "### Labcoat diagnostics" }) }));
     vi.stubGlobal("fetch", fetch);

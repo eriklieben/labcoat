@@ -299,6 +299,7 @@ public sealed partial class Explorer : IAsyncDisposable, IExplorerEffects
             "setTracing" => WithEnabled(cmd, SetTracing),
             "setQuarantine" => SetQuarantineCommand(cmd),
             "setTargetFramework" => SetTargetFrameworkCommand(cmd),
+            "checkImpacted" => CheckImpactedCommand(),
             _ => RejectCommand(cmd, 400, $"Unknown command '{cmd.Type}'"),
         };
         return Task.FromResult(reply);
@@ -334,6 +335,12 @@ public sealed partial class Explorer : IAsyncDisposable, IExplorerEffects
             ProjectId = cmd.ProjectId, TestIds = cmd.TestIds, Coverage = cmd.Coverage, Trigger = debug ? "debug" : "user", Repeat = cmd.Repeat, Order = cmd.Order, Seed = cmd.Seed, Debug = debug,
         });
         return r.Status != 202 ? RejectCommand(cmd, r.Status, r.Error ?? "rejected", r.UnknownTestIds) : null;
+    }
+
+    private CommandRejectedEvent? CheckImpactedCommand()
+    {
+        Impacted.Refresh(); // one file stat per distinct file: quick enough for the receive loop
+        return null;
     }
 
     private CommandRejectedEvent? CancelCommand()
@@ -376,6 +383,7 @@ public sealed partial class Explorer : IAsyncDisposable, IExplorerEffects
         {
             // one build for all, then parallel discovery (Explorer.Parallel.cs)
             await BuildAndDiscoverAsync(SelectProjects(projectId).ToList(), onlyIfChanged: false, forceDiscovery: true, ct);
+            Impacted.Refresh();
         }
         catch (Exception ex) when (!ct.IsCancellationRequested) { Log(null, LogLevels.Error, "Discovery failed: " + ex.Message); }
         catch (Exception) { /* cancelled (shutdown or a newer request): not an error */ }
@@ -399,11 +407,12 @@ public sealed partial class Explorer : IAsyncDisposable, IExplorerEffects
         }, PublishState));
 
     /// <summary>Executes a run request (RunExecutor.cs); the caller holds the op lock.</summary>
-    private Task ExecuteRunAsync(RunRequest req, CancellationToken ct)
+    private async Task ExecuteRunAsync(RunRequest req, CancellationToken ct)
     {
         bool coverageEnabled;
         lock (Sync) coverageEnabled = _coverageEnabled;
-        return Runner.ExecuteAsync(req, coverageEnabled, ct);
+        try { await Runner.ExecuteAsync(req, coverageEnabled, ct); }
+        finally { Impacted.Refresh(); } // a file saved during the run makes its new results impacted at once
     }
 
     /// <summary>Assembly names of all test projects; excluded from coverage reports.</summary>
