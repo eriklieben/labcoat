@@ -45,7 +45,18 @@ const presetConfig = {
 // The preset orders sections by their first entry in `types`, which would put Dependencies above Bug Fixes.
 const sectionOrder = ["Features", "Bug Fixes", "Performance", "Reverts", "Dependencies"];
 const rank = (title) => (sectionOrder.includes(title) ? sectionOrder.indexOf(title) : sectionOrder.length);
-const writerOpts = { commitGroupsSort: (a, b) => rank(a.title) - rank(b.title) };
+// "closes #12" in the notes only for a reference right after a closing keyword ("Fixes #12", "Closes owner/repo#5",
+// "fixes #12, #13"). A squash merge's body is the PR description, and the parser takes any "fix" / "close" on a line as
+// the keyword of every reference after it, so without this a mention became "closes …" too: "the fix from #28" (raw
+// "from #28"), "seen on #27" (no keyword), and the PR template's link to CONTRIBUTING.md#commit-messages-and-releases.
+const closingReferencesOnly = (context) => {
+  const reference = (r) => `${r.owner ? `${r.owner}/` : ""}${r.repository ?? ""}${r.prefix}${r.issue}`;
+  const closes = (r) => Boolean(r.action) && r.raw.replace(/^[\s,]+/, "").trim() === reference(r);
+  for (const group of context.commitGroups ?? [])
+    for (const commit of group.commits) commit.references = (commit.references ?? []).filter(closes);
+  return context;
+};
+const writerOpts = { commitGroupsSort: (a, b) => rank(a.title) - rank(b.title), finalizeContext: closingReferencesOnly };
 
 // Kept at the top of CHANGELOG.md; @semantic-release/changelog adds each release below it. Must match the file.
 const changelogTitle = `# Changelog
