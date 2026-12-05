@@ -12,7 +12,7 @@ dotnet add MyApp.AppHost package Labcoat.Aspire.Hosting
 
 The package contains Labcoat itself. On build it is copied to your AppHost's output folder
 (`bin/<config>/<tfm>/labcoat/`) and started from there with `dotnet`, so there is nothing else to install. It needs the
-.NET 10 runtime and Aspire 13.4.5 or later (`Aspire.Hosting` ≥ 13.4.5; your AppHost SDK decides the version you run).
+.NET 10 runtime and Aspire 13.6.5 or later (`Aspire.Hosting` ≥ 13.6.5; your AppHost SDK decides the version you run).
 
 ## Usage
 

@@ -84,11 +84,8 @@ internal static class Hosting
     public static Task<ExecuteCommandResult> ExecuteAsync(LabcoatResource resource, string name) =>
         Command(resource, name).ExecuteCommand(new ExecuteCommandContext
         {
-            // ServiceProvider: the 13.4 name (the minimum this package supports; 13.6 calls it Services).
-            ServiceProvider = new ServiceCollection().BuildServiceProvider(),
-#pragma warning disable ASPIREINTERACTION001 // experimental in 13.4
+            Services = new ServiceCollection().BuildServiceProvider(),
             Arguments = new InteractionInputCollection([]),
-#pragma warning restore ASPIREINTERACTION001
             Logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
             ResourceName = resource.Name,
             CancellationToken = CancellationToken.None,
