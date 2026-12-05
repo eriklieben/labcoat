@@ -1260,8 +1260,8 @@ export function failureCause(t: TestNode): { key: string; label: string } | unde
 /** A short, stable tree key for a cause (cause keys hold paths and messages). */
 function causeKey(cause: string): string {
   let h = 5381;
-  for (let i = 0; i < cause.length; i++) h = ((h << 5) + h + cause.charCodeAt(i)) | 0;
-  return `g:cause:${(h >>> 0).toString(36)}:${cause.length}`;
+  for (const ch of cause) h = (Math.imul(h, 33) + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return `g:cause:${h.toString(36)}:${cause.length}`;
 }
 
 const NO_FAILURE_KEY = "g:cause:none";
@@ -1271,6 +1271,21 @@ function compareCauseGroups(a: TreeNode, b: TreeNode): number {
   if (a.key === NO_FAILURE_KEY) return 1;
   if (b.key === NO_FAILURE_KEY) return -1;
   return b.children.length - a.children.length || a.label.localeCompare(b.label);
+}
+
+/** The group a test goes in for a trait, outcome or cause grouping: its key and label. */
+function groupOf(n: TreeNode, t: TestNode, mode: TreeGroup): { key: string; label: string } {
+  if (mode === "cause") {
+    const c = failureCause(t);
+    // the first test's label names the group (keys are equal only when the labels' parts are)
+    return c ? { key: causeKey(c.key), label: c.label } : { key: NO_FAILURE_KEY, label: "Not failed" };
+  }
+  if (mode === "trait") {
+    const vals = [...new Set(traitsOf(t).map((x) => x.value))].sort((a, b) => a.localeCompare(b));
+    return vals.length ? { key: `g:trait:${vals.join("|")}`, label: vals.join(" · ") } : { key: "g:trait:", label: "No traits" };
+  }
+  const b = n.counts.quarantined ? "failed" : bucket(t.outcome);
+  return { key: `g:outcome:${b}`, label: OUTCOME_GROUPS.find((o) => o.id === b)!.label };
 }
 
 /**
@@ -1312,19 +1327,8 @@ export function regroup(roots: readonly TreeNode[], mode: TreeGroup): TreeNode[]
   };
   const walk = (n: TreeNode) => {
     if (n.test) {
-      const t = n.test;
-      if (mode === "cause") {
-        const c = failureCause(t);
-        // the first test's label names the group (keys are equal only when the labels' parts are)
-        if (c) add(causeKey(c.key), c.label, n);
-        else add(NO_FAILURE_KEY, "Not failed", n);
-      } else if (mode === "trait") {
-        const vals = [...new Set(traitsOf(t).map((x) => x.value))].sort((a, b) => a.localeCompare(b));
-        add(vals.length ? `g:trait:${vals.join("|")}` : "g:trait:", vals.length ? vals.join(" · ") : "No traits", n);
-      } else {
-        const b = n.counts.quarantined ? "failed" : bucket(t.outcome);
-        add(`g:outcome:${b}`, OUTCOME_GROUPS.find((o) => o.id === b)!.label, n);
-      }
+      const g = groupOf(n, n.test, mode);
+      add(g.key, g.label, n);
       return;
     }
     n.children.forEach(walk);

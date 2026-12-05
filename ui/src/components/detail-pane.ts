@@ -179,7 +179,7 @@ function breadcrumb(n: TreeNode, select: (k: string) => void) {
   );
 }
 
-function section(title: string | (() => string), body: () => Child, opts: { copy?: () => string; open?: boolean; extra?: Child } = {}) {
+function section(title: string | (() => string), body: () => Child, opts: { copy?: () => string; open?: boolean } = {}) {
   const open = signal(opts.open ?? true);
   const t = typeof title === "function" ? title : () => title;
   return h(
@@ -194,7 +194,7 @@ function section(title: string | (() => string), body: () => Child, opts: { copy
         caret(14),
         h("h3", null, t),
       ),
-      h("span", { class: "section-extra" }, opts.extra ?? null, opts.copy ? copyButton(opts.copy, `Copy ${t().toLowerCase()}`) : null),
+      h("span", { class: "section-extra" }, opts.copy ? copyButton(opts.copy, `Copy ${t().toLowerCase()}`) : null),
     ),
     // P14: grid 0fr ⇄ 1fr height reveal (instant above 600 px)
     collapsible({ open, content: body }),
