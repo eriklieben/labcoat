@@ -51,7 +51,11 @@ public class DiagnosticsTests
             Assert.AreEqual(0, code, output);
             Assert.AreEqual("en", output.Trim());
         }
-        finally { Directory.Delete(dir, recursive: true); }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); }
+            catch (IOException) { /* best effort: on Windows the MSBuild node may still hold the folder */ }
+        }
     }
 
     // ------------------------------------------------------------------ host log
