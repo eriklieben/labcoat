@@ -210,7 +210,7 @@ public class DashboardCommandTests
                 Properties = [],
                 State = text is null ? null : new ResourceStateSnapshot(text, null),
             },
-            ServiceProvider = services,
+            Services = services,
         });
 
         Assert.AreEqual(ResourceCommandState.Enabled, State(KnownResourceStates.Running));
