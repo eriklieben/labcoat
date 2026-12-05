@@ -87,7 +87,7 @@ dotnet add MyApp.AppHost package Labcoat.Aspire.Hosting
 ```csharp
 var builder = DistributedApplication.CreateBuilder(args);
 
-builder.AddProject<Projects.MyApp_Api>("api");
+builder.AddDotnetProject("api", "../MyApp.Api/MyApp.Api.csproj");
 builder.AddLabcoat("tests");              // finds the test projects of the solution
 
 builder.Build().Run();

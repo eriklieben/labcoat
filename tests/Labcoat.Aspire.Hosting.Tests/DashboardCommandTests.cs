@@ -127,6 +127,101 @@ public class DashboardCommandTests
     }
 
     [TestMethod]
+    public async Task A_run_with_failures_lists_the_failed_tests_as_markdown_with_links()
+    {
+        var (resource, fake) = Labcoat();
+        fake.On("POST /api/run", """{"runId":"r1"}""")
+            .On("GET /api/runs/r1/status", Finished(3, 1, 2))
+            .On("GET /api/state?lean=1", """
+                {"tests":[{"id":"a","projectId":"P","displayName":"Adds","className":"MathTests","outcome":"passed"},
+                          {"id":"b","projectId":"P","displayName":"Divides_by_[zero]","className":"MathTests","outcome":"failed",
+                           "errorMessage":"\nAssert.AreEqual failed. Expected:<1>. Actual:<2>. | pipe\nsecond line"},
+                          {"id":"c","projectId":"Q","displayName":"Waits","className":"SlowTests","outcome":"timedOut"}]}
+                """);
+
+        var result = await Hosting.ExecuteAsync(resource, "run-all-tests");
+
+        Assert.IsFalse(result.Success);
+        Assert.AreEqual("3 tests: 1 passed, 2 failed, 0 skipped.", result.Message);
+        Assert.AreEqual(CommandResultFormat.Markdown, result.Data!.Format);
+        Assert.AreEqual("""
+            **3 tests: 1 passed, 2 failed, 0 skipped.**
+
+            | Test | Class | Error |
+            | --- | --- | --- |
+            | [Divides\_by\_\[zero\]](http://localhost:4541/#/tests?t=P%7Cb) | MathTests | Assert.AreEqual failed. Expected:\<1\>. Actual:\<2\>. \| pipe |
+            | [Waits](http://localhost:4541/#/tests?t=Q%7Cc) | SlowTests | Timed out |
+
+            [Open the failed tests in Labcoat](http://localhost:4541/#/tests?f=failed)
+
+            """.ReplaceLineEndings("\n"), result.Data.Value);
+    }
+
+    [TestMethod]
+    public void The_failed_test_list_is_capped()
+    {
+        var failed = Enumerable.Range(1, 30).Select(i => System.Text.Json.Nodes.JsonNode.Parse($$"""{"id":"t{{i}}","projectId":"P","displayName":"T{{i}}","outcome":"failed"}""")!).ToList();
+
+        var md = LabcoatResourceBuilderExtensions.FailedTestsMarkdown("30 tests", failed, new Uri("http://localhost:4541"));
+
+        Assert.HasCount(25, md.Split('\n').Where(l => l.StartsWith("| [", StringComparison.Ordinal)));
+        Assert.Contains("\n5 more failed.\n", md);
+    }
+
+    [TestMethod]
+    public async Task Without_the_state_a_failed_run_keeps_its_plain_message()
+    {
+        var (resource, fake) = Labcoat();
+        fake.On("POST /api/run", """{"runId":"r1"}""").On("GET /api/runs/r1/status", Finished(1, 0, 1))
+            .On("GET /api/state?lean=1", "", HttpStatusCode.ServiceUnavailable);
+        var result = await Hosting.ExecuteAsync(resource, "run-all-tests");
+        Assert.AreEqual("1 test: 0 passed, 1 failed, 0 skipped.", result.Message);
+        Assert.IsNull(result.Data);
+
+        (resource, fake) = Labcoat(); // the run failed, but no test in the state did (e.g. it was rerun meanwhile)
+        fake.On("POST /api/run", """{"runId":"r1"}""").On("GET /api/runs/r1/status", Finished(1, 0, 1))
+            .On("GET /api/state?lean=1", """{"tests":[{"id":"a","outcome":"passed"}]}""");
+        Assert.IsNull((await Hosting.ExecuteAsync(resource, "run-all-tests")).Data);
+    }
+
+    [TestMethod]
+    public async Task Cancelling_a_run_command_cancels_the_run_it_started()
+    {
+        var (resource, fake) = Labcoat();
+        fake.On("POST /api/run", """{"runId":"r1"}""")
+            .On("GET /api/runs/r1/status", """{"runId":"r1","state":"running"}""")
+            .On("POST /api/cancel", """{"cancelledRunning":true}""");
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        var result = await Hosting.ExecuteAsync(resource, "run-all-tests", cts.Token);
+
+        Assert.IsTrue(result.Canceled);
+        Assert.IsTrue(fake.Requests.Any(r => r.Method == HttpMethod.Post && r.PathAndQuery == "/api/cancel"));
+    }
+
+    [TestMethod]
+    public async Task Cancelling_before_a_run_was_requested_cancels_nothing()
+    {
+        var (resource, fake) = Labcoat();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var result = await Hosting.ExecuteAsync(resource, "run-failed-tests", cts.Token);
+
+        Assert.IsTrue(result.Canceled);
+        Assert.IsEmpty(fake.Requests.Where(r => r.Method == HttpMethod.Post));
+    }
+
+    [TestMethod]
+    public void The_run_commands_show_a_progress_dialog()
+    {
+        var (resource, _) = Labcoat();
+        Assert.AreEqual("Run all tests", Hosting.Command(resource, "run-all-tests").Progress?.Title);
+        Assert.AreEqual("Run failed tests", Hosting.Command(resource, "run-failed-tests").Progress?.Title);
+        Assert.IsNull(Hosting.Command(resource, "cancel-run").Progress);
+    }
+
+    [TestMethod]
     public async Task Http_errors_become_failures_with_the_servers_message()
     {
         var (resource, fake) = Labcoat();

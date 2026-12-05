@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -10,12 +10,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AspireSample.Api\AspireSample.Api.csproj" />
-    <!-- Labcoat Aspire integration. In your own AppHost: <PackageReference Include="Labcoat.Aspire.Hosting" ... />.
-         IsAspireProjectResource=false: this is a library reference, not a project to run as a resource. -->
-    <ProjectReference Include="..\..\..\src\Labcoat.Aspire.Hosting\Labcoat.Aspire.Hosting.csproj" IsAspireProjectResource="false" />
+    <!-- Aspire 17's AppHost: the plain .NET SDK with these packages; AppHost.cs adds the API with AddDotnetProject. -->
+    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Labcoat Aspire integration. In your own AppHost: <PackageReference Include="Labcoat.Aspire.Hosting" ... />. -->
+    <ProjectReference Include="..\..\..\src\Labcoat.Aspire.Hosting\Labcoat.Aspire.Hosting.csproj" />
     <!-- Labcoat's Vitest runner (AspireSample.Web). In your own AppHost: <PackageReference Include="Labcoat.Vitest" ... />. -->
-    <ProjectReference Include="..\..\..\src\Labcoat.Vitest\Labcoat.Vitest.csproj" IsAspireProjectResource="false" />
+    <ProjectReference Include="..\..\..\src\Labcoat.Vitest\Labcoat.Vitest.csproj" />
   </ItemGroup>
 
 </Project>

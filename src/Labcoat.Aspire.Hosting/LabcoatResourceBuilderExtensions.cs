@@ -535,11 +535,11 @@ public static class LabcoatResourceBuilderExtensions
 
         rb.WithCommand("run-all-tests", "Run all tests",
             ctx => RunTestsAsync(resource, failedOnly: false, ctx.CancellationToken),
-            Options(resource, "Build and run every test in the explorer and report the result.", "Play", highlighted: true));
+            Options(resource, "Build and run every test in the explorer and report the result.", "Play", highlighted: true, progress: RunProgress("Run all tests")));
 
         rb.WithCommand("run-failed-tests", "Run failed tests",
             ctx => RunTestsAsync(resource, failedOnly: true, ctx.CancellationToken),
-            Options(resource, "Re-run the tests that failed or timed out in the last run.", "ArrowRepeatAll"));
+            Options(resource, "Re-run the tests that failed or timed out in the last run.", "ArrowRepeatAll", progress: RunProgress("Run failed tests")));
 
         rb.WithCommand("cancel-run", "Cancel run",
             ctx => CancelAsync(resource, ctx.CancellationToken),
@@ -562,15 +562,24 @@ public static class LabcoatResourceBuilderExtensions
             Options(resource, "Send per-test traces of the tests to this dashboard (Labcoat.Testing), or stop sending them.", "BranchFork"));
     }
 
-    private static CommandOptions Options(LabcoatResource resource, string description, string icon, bool highlighted = false) => new()
+    private static CommandOptions Options(LabcoatResource resource, string description, string icon, bool highlighted = false,
+        CommandProgressOptions? progress = null) => new()
     {
         Description = description,
         IconName = icon,
         IconVariant = IconVariant.Regular,
         IsHighlighted = highlighted,
+        Progress = progress,
         UpdateState = ctx => IsUp(resource, ctx.ResourceSnapshot.State?.Text)
             ? ResourceCommandState.Enabled
             : ResourceCommandState.Disabled,
+    };
+
+    /// <summary>The dashboard's dialog while a run command waits for its run; its Cancel button cancels the run.</summary>
+    private static CommandProgressOptions RunProgress(string title) => new()
+    {
+        Title = title,
+        Message = "Building and running the tests. Cancel stops the run.",
     };
 
     /// <summary>Running, or showing the suite result this integration published instead of "Running".</summary>
@@ -634,6 +643,7 @@ public static class LabcoatResourceBuilderExtensions
     /// <summary>Requests a run and waits for exactly that run (by the runId /api/run returns) to finish.</summary>
     private static async Task<ExecuteCommandResult> RunTestsAsync(LabcoatResource resource, bool failedOnly, CancellationToken ct)
     {
+        var requested = false;
         try
         {
             var body = new JsonObject();
@@ -649,16 +659,32 @@ public static class LabcoatResourceBuilderExtensions
                 body["testIds"] = new JsonArray([.. failed.Select(id => (JsonNode?)JsonValue.Create(id))]);
             }
 
+            requested = true;
             var accepted = await PostAsync(resource, "/api/run", body, ct);
             if (accepted?["runId"]?.GetValue<string>() is not { } runId)
                 return CommandResults.Success("Test run requested; open Labcoat for details.");
             var merged = accepted["merged"]?.GetValue<bool>() == true;
             return await WaitForRunAsync(resource, runId, merged, ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Cancel in the progress dialog (or the AppHost stopping): stop the run this command started.
+            if (requested) await CancelRunAsync(resource);
+            return CommandResults.Canceled();
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return CommandResults.Failure(ex.Message);
         }
+    }
+
+    /// <summary>Best effort, with its own timeout: the command's token is already cancelled.</summary>
+    private static async Task CancelRunAsync(LabcoatResource resource)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try { await PostAsync(resource, "/api/cancel", new JsonObject(), timeout.Token); }
+        catch (HttpRequestException) { /* Labcoat is gone or refused: nothing left to cancel */ }
+        catch (OperationCanceledException) { /* no answer in time: the run goes on, and Labcoat shows it */ }
     }
 
     /// <summary>Polls the status of the run (queued -> building -> running -> finished / cancelled / aborted / skipped).</summary>
@@ -670,10 +696,68 @@ public static class LabcoatResourceBuilderExtensions
             JsonNode? status;
             try { status = await GetJsonAsync(resource, $"/api/runs/{Uri.EscapeDataString(runId)}/status", ct); }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return CommandResults.Success("Test run requested; open Labcoat for details."); }
-            if (RunResult(status, merged) is { } result) return result;
+            if (RunResult(status, merged) is { } result) return await WithFailedTestsAsync(resource, result, ct);
             if (status?["state"]?.GetValue<string>() == "superseded")
                 runId = status["supersededBy"]?.GetValue<string>() ?? runId; // a newer request replaced ours: report that one
         }
+    }
+
+    /// <summary>
+    /// A failed run's result with a Markdown list of the failed tests (the dashboard shows it in the command's result
+    /// dialog), each linked to the test in Labcoat. Without the list when the state can't be read.
+    /// </summary>
+    private static async Task<ExecuteCommandResult> WithFailedTestsAsync(LabcoatResource resource, ExecuteCommandResult result, CancellationToken ct)
+    {
+        if (result.Success || result.Canceled) return result;
+        JsonNode? state;
+        try { state = await GetJsonAsync(resource, "/api/state?lean=1", ct); }
+        catch (HttpRequestException) { return result; }
+        var failed = (state?["tests"]?.AsArray() ?? []).OfType<JsonNode>()
+            .Where(t => t["outcome"]?.GetValue<string>() is "failed" or "timedOut")
+            .ToList();
+        if (failed.Count == 0) return result;
+        var message = result.Message ?? "";
+        return CommandResults.Failure(message, FailedTestsMarkdown(message, failed, new Uri(resource.HttpEndpoint.Url)), CommandResultFormat.Markdown);
+    }
+
+    private const int MaxListedFailures = 25;
+
+    /// <summary>"**3 tests: 1 passed, 2 failed, 0 skipped.**", then a table of the failed tests and a link to all of them.</summary>
+    internal static string FailedTestsMarkdown(string counts, IReadOnlyList<JsonNode> failed, Uri labcoat)
+    {
+        var md = new StringBuilder();
+        md.Append("**").Append(MarkdownText(counts)).Append("**\n\n| Test | Class | Error |\n| --- | --- | --- |\n");
+        foreach (var t in failed.Take(MaxListedFailures))
+        {
+            var name = t["displayName"]?.GetValue<string>() ?? t["id"]?.GetValue<string>() ?? "";
+            var key = $"{t["projectId"]?.GetValue<string>()}|{t["id"]?.GetValue<string>()}";
+            var error = t["outcome"]?.GetValue<string>() == "timedOut" ? "Timed out" : FirstLine(t["errorMessage"]?.GetValue<string>());
+            md.Append("| [").Append(MarkdownText(name)).Append("](").Append(new Uri(labcoat, "/#/tests?t=" + Uri.EscapeDataString(key)).AbsoluteUri).Append(") | ")
+              .Append(MarkdownText(t["className"]?.GetValue<string>() ?? "")).Append(" | ")
+              .Append(MarkdownText(error)).Append(" |\n");
+        }
+        if (failed.Count > MaxListedFailures) md.Append('\n').Append(failed.Count - MaxListedFailures).Append(" more failed.\n");
+        md.Append("\n[Open the failed tests in Labcoat](").Append(new Uri(labcoat, "/#/tests?f=failed").AbsoluteUri).Append(")\n");
+        return md.ToString();
+    }
+
+    private static string FirstLine(string? text)
+    {
+        var line = (text ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        return line.Length > 160 ? line[..159] + "…" : line;
+    }
+
+    /// <summary>Plain text for a Markdown table cell: the characters Markdown would act on are escaped.</summary>
+    private static string MarkdownText(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (c is '\r' or '\n') { sb.Append(' '); continue; }
+            if (c is '\\' or '`' or '*' or '_' or '[' or ']' or '<' or '>' or '|' or '#' or '!' or '~') sb.Append('\\');
+            sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     /// <summary>The command result for a finished run's status; null while it isn't finished (or was superseded).</summary>

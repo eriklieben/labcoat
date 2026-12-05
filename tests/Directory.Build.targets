@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Labcoat.Testing builds against the central Aspire.Hosting (13.x, its minimum: it targets net8.0), but an app on Aspire
+    17 runs it with 17. `-p:AspireTestVersion=17.0.1` gives the Labcoat.Testing.* test projects that version, as such an
+    app would (CI's "Test Labcoat.Testing against Aspire 17" step). Aspire 17 needs OpenTelemetry 1.18.
+  -->
+  <ItemGroup Condition="'$(AspireTestVersion)' != '' and $(MSBuildProjectName.StartsWith('Labcoat.Testing.'))">
+    <PackageReference Include="Aspire.Hosting" VersionOverride="$(AspireTestVersion)" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" VersionOverride="1.18.0" />
+  </ItemGroup>
+</Project>
