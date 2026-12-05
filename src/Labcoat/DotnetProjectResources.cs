@@ -35,12 +35,17 @@ internal static class DotnetProjectResources
         {
             var open = at + Call.Length;
             while (open < source.Length && char.IsWhiteSpace(source[open])) open++;
-            if (open >= source.Length || source[open] != '(') continue;
-            var args = Arguments(source, open + 1);
-            var named = args.FirstOrDefault(a => a.StartsWith("path", StringComparison.Ordinal) && a[4..].TrimStart().StartsWith(':'));
-            var arg = named is not null ? named[(named.IndexOf(':') + 1)..].Trim() : args.Count > 1 && !IsNamed(args[1]) ? args[1] : null;
-            if (arg is not null && StringLiteral(arg) is { } path) yield return path;
+            if (open < source.Length && source[open] == '(' && PathArgument(Arguments(source, open + 1)) is { } arg && StringLiteral(arg) is { } path)
+                yield return path;
         }
+    }
+
+    /// <summary>The `path:` argument, else the second one when it isn't a named argument.</summary>
+    private static string? PathArgument(List<string> args)
+    {
+        var named = args.FirstOrDefault(a => a.StartsWith("path", StringComparison.Ordinal) && a[4..].TrimStart().StartsWith(':'));
+        if (named is not null) return named[(named.IndexOf(':') + 1)..].Trim();
+        return args.Count > 1 && !IsNamed(args[1]) ? args[1] : null;
     }
 
     /// <summary>The top-level arguments of a call, from just after its "(" to the matching ")".</summary>
@@ -49,14 +54,15 @@ internal static class DotnetProjectResources
         var args = new List<string>();
         var current = new StringBuilder();
         var depth = 0;
-        for (var i = start; i < source.Length; i++)
+        var i = start;
+        while (i < source.Length)
         {
             var c = source[i];
             if (c == '"')
             {
                 var end = EndOfString(source, i);
                 current.Append(source, i, end - i);
-                i = end - 1;
+                i = end;
                 continue;
             }
             if (c is '(' or '[' or '{') depth++;
@@ -69,9 +75,11 @@ internal static class DotnetProjectResources
             {
                 args.Add(current.ToString().Trim());
                 current.Clear();
+                i++;
                 continue;
             }
             current.Append(c);
+            i++;
         }
         args.Add(current.ToString().Trim());
         return args;
@@ -81,12 +89,14 @@ internal static class DotnetProjectResources
     private static int EndOfString(string source, int quote)
     {
         var verbatim = quote > 0 && source[quote - 1] == '@';
-        for (var i = quote + 1; i < source.Length; i++)
+        var i = quote + 1;
+        while (i < source.Length)
         {
-            if (!verbatim && source[i] == '\\') { i++; continue; }
-            if (source[i] != '"') continue;
-            if (verbatim && i + 1 < source.Length && source[i + 1] == '"') { i++; continue; }
-            return i + 1;
+            var c = source[i];
+            if (c == '\\' && !verbatim) i += 2;                                              // an escaped character
+            else if (c != '"') i++;
+            else if (verbatim && i + 1 < source.Length && source[i + 1] == '"') i += 2;       // "" in a verbatim string
+            else return i + 1;
         }
         return source.Length;
     }
@@ -103,10 +113,12 @@ internal static class DotnetProjectResources
         if (arg.Length >= 3 && arg[0] == '@' && arg[1] == '"' && arg[^1] == '"') return arg[2..^1].Replace("\"\"", "\"", StringComparison.Ordinal);
         if (arg.Length < 2 || arg[0] != '"' || arg[^1] != '"' || arg.StartsWith("\"\"\"", StringComparison.Ordinal)) return null;
         var value = new StringBuilder();
-        for (var i = 1; i < arg.Length - 1; i++)
+        var escaped = false;
+        foreach (var c in arg.AsSpan(1, arg.Length - 2))
         {
-            if (arg[i] == '\\' && i + 1 < arg.Length - 1) i++;
-            value.Append(arg[i]);
+            if (c == '\\' && !escaped) { escaped = true; continue; }
+            value.Append(c);
+            escaped = false;
         }
         return value.ToString();
     }
